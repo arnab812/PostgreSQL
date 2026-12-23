@@ -1,8 +1,26 @@
 import { useEffect, useState } from "react";
+import "./App.css";
 
 const API_BASE = "http://127.0.0.1:8000";
-const READ_ONLY_COLUMNS = new Set(["id", "created_at", "updated_at", "parent_task_id"]);
+const READ_ONLY_COLUMNS = new Set([
+  "id",
+  "created_at",
+  "updated_at",
+  "parent_task_id",
+]);
 const PRIORITY_OPTIONS = ["low", "medium", "high"];
+
+function formatTimestamp(val) {
+  if (!val) return "";
+  const d = new Date(val);
+  if (Number.isNaN(d.getTime())) return String(val);
+  return d.toLocaleString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 function ProjectNode({
   project,
@@ -17,44 +35,35 @@ function ProjectNode({
   const isActive = activeProjectId === project.id;
 
   return (
-    <div style={{ marginLeft: depth * 12 }}>
+    <div style={{ marginLeft: depth * 14 }}>
       <div
-        style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "5px 8px",
-          marginBottom: 2,
-          borderRadius: 4,
-          background: isActive ? "#222" : "transparent",
-          color: isActive ? "#fff" : "#111",
-          cursor: "pointer",
-        }}
+        className={`project-row ${isActive ? "active" : ""}`}
+        onClick={() => onSelect(project.id)}
       >
-        <span onClick={() => onSelect(project.id)} style={{ flex: 1, fontSize: 14 }}>
-          {depth > 0 ? "↳ " : "📁 "}
+        <span className="project-name" title={project.name}>
+          {depth > 0 ? "↳ " : ""}
           {project.name}
         </span>
-        <span style={{ display: "flex", gap: 4 }}>
+        <span className="project-actions">
           <button
             type="button"
+            className="btn-icon"
             title="Add sub-project"
             onClick={(e) => {
               e.stopPropagation();
               onAddSub(project.id);
             }}
-            style={{ fontSize: 11, padding: "1px 5px" }}
           >
             +
           </button>
           <button
             type="button"
+            className="btn-icon btn-danger-ghost"
             title="Delete project & children"
             onClick={(e) => {
               e.stopPropagation();
               onDelete(project.id, project.name);
             }}
-            style={{ fontSize: 11, padding: "1px 5px" }}
           >
             ✕
           </button>
@@ -76,11 +85,14 @@ function ProjectNode({
   );
 }
 
-// Flatten tasks tree into ordered rows with a `depth` property for indentation
+// Flatten tasks tree into ordered rows with a `_depth` property for indentation
 function buildTaskTreeRows(tasks, parentId = null, depth = 0) {
   return tasks
     .filter((t) => (t.parent_task_id ?? null) === parentId)
-    .flatMap((t) => [{ ...t, _depth: depth }, ...buildTaskTreeRows(tasks, t.id, depth + 1)]);
+    .flatMap((t) => [
+      { ...t, _depth: depth },
+      ...buildTaskTreeRows(tasks, t.id, depth + 1),
+    ]);
 }
 
 export default function App() {
@@ -172,7 +184,9 @@ export default function App() {
     );
     if (!confirmed) return;
 
-    const res = await fetch(`${API_BASE}/projects/${projectId}`, { method: "DELETE" });
+    const res = await fetch(`${API_BASE}/projects/${projectId}`, {
+      method: "DELETE",
+    });
     if (!res.ok) {
       setError("Failed to delete project");
       return;
@@ -234,7 +248,9 @@ export default function App() {
 
   async function handleDeleteTask(taskId) {
     if (!window.confirm("Delete this task and any sub-tasks inside it?")) return;
-    const res = await fetch(`${API_BASE}/tasks/${taskId}`, { method: "DELETE" });
+    const res = await fetch(`${API_BASE}/tasks/${taskId}`, {
+      method: "DELETE",
+    });
     if (!res.ok) {
       setError("Failed to delete task");
       return;
@@ -248,9 +264,10 @@ export default function App() {
     );
     if (!confirmed) return;
 
-    const res = await fetch(`${API_BASE}/views/${encodeURIComponent(viewName)}`, {
-      method: "DELETE",
-    });
+    const res = await fetch(
+      `${API_BASE}/views/${encodeURIComponent(viewName)}`,
+      { method: "DELETE" }
+    );
     if (!res.ok) {
       setError(`Failed to delete view "${viewName}"`);
       return;
@@ -271,7 +288,8 @@ export default function App() {
   }
 
   async function commitEdit(task, field, nextValueOverride) {
-    const rawValue = nextValueOverride !== undefined ? nextValueOverride : draftValue;
+    const rawValue =
+      nextValueOverride !== undefined ? nextValueOverride : draftValue;
     const payload = {};
 
     if (field === "title") {
@@ -301,7 +319,7 @@ export default function App() {
         return;
       }
       payload.project_id = projId;
-      payload.parent_task_id = null; // detach from old project's parent task
+      payload.parent_task_id = null;
     } else {
       cancelEdit();
       return;
@@ -346,7 +364,8 @@ export default function App() {
 
   function renderCell(task, col) {
     const isReadOnly = READ_ONLY_COLUMNS.has(col) || isReadOnlyView;
-    const isEditing = editingCell?.taskId === task.id && editingCell?.field === col;
+    const isEditing =
+      editingCell?.taskId === task.id && editingCell?.field === col;
 
     if (col === "completed") {
       return (
@@ -377,7 +396,11 @@ export default function App() {
     }
 
     if (isReadOnly) {
-      return <span className="readonly-cell">{String(task[col] ?? "")}</span>;
+      const display =
+        col === "created_at" || col === "updated_at"
+          ? formatTimestamp(task[col])
+          : String(task[col] ?? "");
+      return <span className="readonly-cell">{display}</span>;
     }
 
     if (isEditing && col === "priority") {
@@ -417,13 +440,28 @@ export default function App() {
       );
     }
 
+    if (col === "priority") {
+      return (
+        <button
+          type="button"
+          className="cell-edit-btn"
+          onClick={() => startEdit(task, col)}
+          title="Click to edit priority"
+        >
+          <span className={`priority-pill priority-${task.priority}`}>
+            {task.priority}
+          </span>
+        </button>
+      );
+    }
+
     const indent = col === "title" && task._depth > 0 ? task._depth * 18 : 0;
 
     return (
       <button
         type="button"
         className="cell-edit-btn"
-        style={{ paddingLeft: indent }}
+        style={{ paddingLeft: indent + 6 }}
         onClick={() => startEdit(task, col)}
         title={`Click to edit ${col}`}
       >
@@ -434,58 +472,52 @@ export default function App() {
   }
 
   return (
-    <div style={{ display: "flex", minHeight: "100vh", fontFamily: "sans-serif" }}>
+    <div className="app-shell">
       {/* Sidebar: Projects & Sub-Projects */}
-      <aside
-        style={{
-          width: 240,
-          borderRight: "1px solid #ddd",
-          padding: 12,
-          background: "#fafafa",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-            marginBottom: 10,
-          }}
-        >
-          <strong>Projects</strong>
-          <button type="button" onClick={() => handleCreateProject(null)}>
+      <aside className="sidebar">
+        <div className="sidebar-header">
+          <span className="sidebar-title">Projects</span>
+          <button
+            type="button"
+            className="btn"
+            onClick={() => handleCreateProject(null)}
+          >
             + New
           </button>
         </div>
 
-        {rootProjects.map((proj) => (
-          <ProjectNode
-            key={proj.id}
-            project={proj}
-            allProjects={projects}
-            activeProjectId={activeProjectId}
-            onSelect={(id) => {
-              setActiveProjectId(id);
-              setActiveView("tasks");
-            }}
-            onAddSub={handleCreateProject}
-            onDelete={handleDeleteProject}
-          />
-        ))}
+        <div>
+          {rootProjects.map((proj) => (
+            <ProjectNode
+              key={proj.id}
+              project={proj}
+              allProjects={projects}
+              activeProjectId={activeProjectId}
+              onSelect={(id) => {
+                setActiveProjectId(id);
+                setActiveView("tasks");
+              }}
+              onAddSub={handleCreateProject}
+              onDelete={handleDeleteProject}
+            />
+          ))}
+        </div>
       </aside>
 
       {/* Main Content */}
-      <main className="container" style={{ flex: 1, padding: 20 }}>
-        <h1 style={{ marginTop: 0 }}>
-          {activeView === "tasks" && activeProject
-            ? `Task Tracker — ${activeProject.name}`
-            : "Task Tracker"}
-        </h1>
+      <main className="main-content">
+        <header className="page-header">
+          <h1 className="page-title">
+            {activeView === "tasks" && activeProject
+              ? activeProject.name
+              : "Task Tracker"}
+          </h1>
+        </header>
 
-        <div className="view-bar" style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+        <div className="view-bar">
           <button
             type="button"
-            className={activeView === "tasks" ? "active" : ""}
+            className={`view-tab ${activeView === "tasks" ? "active" : ""}`}
             onClick={() => setActiveView("tasks")}
           >
             tasks (table)
@@ -493,19 +525,19 @@ export default function App() {
           {views.map((view) => {
             const name = typeof view === "string" ? view : view.name;
             return (
-              <span key={name} style={{ display: "inline-flex", alignItems: "center" }}>
+              <span key={name} className="view-tab-group">
                 <button
                   type="button"
-                  className={activeView === name ? "active" : ""}
+                  className={`view-tab ${activeView === name ? "active" : ""}`}
                   onClick={() => setActiveView(name)}
                 >
                   {name}
                 </button>
                 <button
                   type="button"
+                  className="view-close-btn"
                   title={`Drop view ${name}`}
                   onClick={() => handleDeleteView(name)}
-                  style={{ marginLeft: 2, fontSize: 11 }}
                 >
                   ✕
                 </button>
@@ -516,139 +548,151 @@ export default function App() {
 
         {error && <p className="error">{error}</p>}
         {isReadOnlyView && (
-          <p className="hint">Viewing a SQL view ({activeView}) — rows are read-only.</p>
+          <p className="hint">
+            Viewing SQL view <strong>{activeView}</strong> — rows are read-only.
+          </p>
         )}
 
         <form onSubmit={handleCreateTask}>
-          <table className="task-table">
-            <thead>
-              <tr>
-                {columns.map((col) => (
-                  <th key={col}>
-                    {col}
-                    {READ_ONLY_COLUMNS.has(col) && (
-                      <span className="badge">read-only</span>
-                    )}
-                  </th>
-                ))}
-                {!isReadOnlyView && <th>action</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {displayRows.map((task) => (
-                <tr key={task.id}>
+          <div className="table-card">
+            <table className="task-table">
+              <thead>
+                <tr>
                   {columns.map((col) => (
-                    <td key={col}>{renderCell(task, col)}</td>
-                  ))}
-                  {!isReadOnlyView && (
-                    <td style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                      {savingId === task.id ? (
-                        <span>Saving...</span>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => handleAddSubTask(task)}
-                            style={{ fontSize: 12 }}
-                          >
-                            + Sub
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteTask(task.id)}
-                            style={{ fontSize: 12 }}
-                          >
-                            ✕
-                          </button>
-                        </>
+                    <th key={col}>
+                      {col}
+                      {READ_ONLY_COLUMNS.has(col) && (
+                        <span className="badge">read-only</span>
                       )}
-                    </td>
-                  )}
+                    </th>
+                  ))}
+                  {!isReadOnlyView && <th>action</th>}
                 </tr>
-              ))}
+              </thead>
+              <tbody>
+                {displayRows.map((task) => (
+                  <tr key={task.id}>
+                    {columns.map((col) => (
+                      <td key={col}>{renderCell(task, col)}</td>
+                    ))}
+                    {!isReadOnlyView && (
+                      <td>
+                        <div className="action-cell">
+                          {savingId === task.id ? (
+                            <span className="readonly-cell">Saving...</span>
+                          ) : (
+                            <>
+                              <button
+                                type="button"
+                                className="btn"
+                                onClick={() => handleAddSubTask(task)}
+                              >
+                                + Sub
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-danger-ghost"
+                                title="Delete task"
+                                onClick={() => handleDeleteTask(task.id)}
+                              >
+                                ✕
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
 
-              {!isReadOnlyView && activeProjectId && (
-                <tr className="add-row">
-                  {columns.map((col) => {
-                    if (
-                      col === "id" ||
-                      col === "created_at" ||
-                      col === "updated_at" ||
-                      col === "parent_task_id"
-                    ) {
-                      return (
-                        <td key={col} className="readonly-cell">
-                          auto
-                        </td>
-                      );
-                    }
-                    if (col === "project_id") {
-                      return (
-                        <td key={col} className="readonly-cell">
-                          {activeProject?.name ?? activeProjectId}
-                        </td>
-                      );
-                    }
-                    if (col === "title") {
-                      return (
-                        <td key={col}>
-                          <input
-                            type="text"
-                            placeholder="Add a new task..."
-                            value={newTask.title}
-                            onChange={(e) =>
-                              setNewTask((prev) => ({ ...prev, title: e.target.value }))
-                            }
-                          />
-                        </td>
-                      );
-                    }
-                    if (col === "completed") {
-                      return (
-                        <td key={col}>
-                          <input
-                            type="checkbox"
-                            checked={newTask.completed}
-                            onChange={(e) =>
-                              setNewTask((prev) => ({
-                                ...prev,
-                                completed: e.target.checked,
-                              }))
-                            }
-                          />
-                        </td>
-                      );
-                    }
-                    if (col === "priority") {
-                      return (
-                        <td key={col}>
-                          <select
-                            value={newTask.priority}
-                            onChange={(e) =>
-                              setNewTask((prev) => ({
-                                ...prev,
-                                priority: e.target.value,
-                              }))
-                            }
-                          >
-                            {PRIORITY_OPTIONS.map((opt) => (
-                              <option key={opt} value={opt}>
-                                {opt}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                      );
-                    }
-                    return <td key={col} />;
-                  })}
-                  <td>
-                    <button type="submit">Add</button>
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                {!isReadOnlyView && activeProjectId && (
+                  <tr className="add-row">
+                    {columns.map((col) => {
+                      if (
+                        col === "id" ||
+                        col === "created_at" ||
+                        col === "updated_at" ||
+                        col === "parent_task_id"
+                      ) {
+                        return (
+                          <td key={col} className="readonly-cell">
+                            auto
+                          </td>
+                        );
+                      }
+                      if (col === "project_id") {
+                        return (
+                          <td key={col} className="readonly-cell">
+                            {activeProject?.name ?? activeProjectId}
+                          </td>
+                        );
+                      }
+                      if (col === "title") {
+                        return (
+                          <td key={col}>
+                            <input
+                              type="text"
+                              placeholder="Add a new task..."
+                              value={newTask.title}
+                              onChange={(e) =>
+                                setNewTask((prev) => ({
+                                  ...prev,
+                                  title: e.target.value,
+                                }))
+                              }
+                            />
+                          </td>
+                        );
+                      }
+                      if (col === "completed") {
+                        return (
+                          <td key={col}>
+                            <input
+                              type="checkbox"
+                              checked={newTask.completed}
+                              onChange={(e) =>
+                                setNewTask((prev) => ({
+                                  ...prev,
+                                  completed: e.target.checked,
+                                }))
+                              }
+                            />
+                          </td>
+                        );
+                      }
+                      if (col === "priority") {
+                        return (
+                          <td key={col}>
+                            <select
+                              value={newTask.priority}
+                              onChange={(e) =>
+                                setNewTask((prev) => ({
+                                  ...prev,
+                                  priority: e.target.value,
+                                }))
+                              }
+                            >
+                              {PRIORITY_OPTIONS.map((opt) => (
+                                <option key={opt} value={opt}>
+                                  {opt}
+                                </option>
+                              ))}
+                            </select>
+                          </td>
+                        );
+                      }
+                      return <td key={col} />;
+                    })}
+                    <td>
+                      <button type="submit" className="btn btn-primary">
+                        Add
+                      </button>
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
         </form>
       </main>
     </div>
