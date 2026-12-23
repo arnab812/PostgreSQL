@@ -13,3 +13,23 @@ class TaskResponse(BaseModel):
     completed: bool
 
     model_config = ConfigDict(from_attributes=True)
+    
+from typing import Literal, Any
+
+ALLOWED_COLUMNS = {"id", "title", "completed", "priority", "created_at", "updated_at"}
+ALLOWED_OPERATORS = {"=", "!=", ">", "<", ">=", "<=", "ILIKE"}
+
+class FilterRule(BaseModel):
+    column: str
+    operator: Literal["=", "!=", ">", "<", ">=", "<=", "ILIKE"]
+    value: Any
+
+class ViewBuilderCreate(BaseModel):
+    name: str
+    columns: list[str]
+    filters: list[FilterRule] = []
+    order_by: str | None = None
+    order_dir: Literal["ASC", "DESC"] = "DESC"
+
+class ViewSQLCreate(BaseModel):
+    sql: str
