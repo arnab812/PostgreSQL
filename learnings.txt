@@ -1,0 +1,47 @@
+For simple views like pending_tasks_view and completed_tasks_view (which select directly from a single table without aggregations or joins), any INSERT, UPDATE, or DELETE you run on the view modifies the underlying tasks table directly.
+
+If you later drop (delete) the view with DROP VIEW:
+
+Only the saved query definition is removed.
+
+All rows and modifications stay intact in the original tasks table.
+
+Two Quick Exceptions to Keep in Mind
+Read-only views: A view generally isn't directly updatable in PostgreSQL if it uses JOINs, GROUP BY, DISTINCT, UNION, or aggregate functions like COUNT() / SUM() (because Postgres wouldn't know which exact row in the underlying table to change).
+
+Deleting rows vs. dropping the view: Running DROP VIEW pending_tasks_view; keeps all data safe, whereas running DELETE FROM pending_tasks_view; will delete those matching rows from tasks.
+
+<-- 3rd commit -->
+
+Learning:
+When a UI table displays columns from multiple joined tables (like tasks + projects), you don't edit the JOINed view directly in the database. Instead, you handle editability at the API / backend layer by routing each column update to the exact table that owns it.
+
+How Editability Works on Joined Tables
+In practice, there are two distinct types of edits when a row mixes columns from two tables (say, tasks and projects):
+
+Changing a task's own field (e.g., title, priority, completed):
+
+Sent to PATCH /tasks/{task_id} → updates the tasks table.
+
+Changing which project a task belongs to (e.g., a dropdown changing project_name from Personal to Work):
+
+Does not rename the project! It updates the foreign key (project_id) on the tasks table (PATCH /tasks/{task_id} with { "project_id": 2 }).
+
+Renaming the project itself (editing project_name as text):
+
+Sent to PATCH /projects/{project_id} → updates the projects table, which immediately updates that name across every task linked to it. (Most apps make this read-only inside the task table and edit it in a separate Projects menu to avoid accidental mass renames.)
+
+--> To support projects containing sub-projects and tasks containing sub-tasks, you use a self-referencing foreign key (the adjacency list pattern). Each table simply points back to its own id column via a nullable parent_id.
+Top-level project → parent_id IS NULL
+
+Sub-project → parent_id points to another row in projects
+
+Top-level task → parent_task_id IS NULL
+
+Sub-task → parent_task_id points to another row in tasks
+
+Because both use ON DELETE CASCADE, deleting a project deletes all its sub-projects and their tasks, and deleting a task deletes all its sub-tasks.
+
+Business clarification: The hierarchy is strict. [Enforce the Parent-Container Rule in PostgreSQL]
+
+<-- 3rd commit -->

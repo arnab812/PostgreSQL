@@ -109,3 +109,40 @@ code {
   padding: 4px 8px;
   background: var(--code-bg);
 }
+
+.task-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.task-table th,
+.task-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e5e7eb;
+  text-align: left;
+}
+.readonly-cell {
+  color: #6b7280;
+  font-variant-numeric: tabular-nums;
+}
+.cell-edit-btn {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  width: 100%;
+}
+.cell-edit-btn:hover {
+  text-decoration: underline;
+}
+.badge {
+  margin-left: 6px;
+  font-size: 11px;
+  color: #6b7280;
+  font-weight: 400;
+}
+.add-row td {
+  background: #fafafa;
+}
