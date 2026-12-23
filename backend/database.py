@@ -1,7 +1,11 @@
+import os
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-DATABASE_URL = "postgresql://arnab.chakraborty@localhost:5432/taskdb"
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql://arnab.chakraborty@localhost:5432/taskdb",
+)
 
 engine = create_engine(DATABASE_URL)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)

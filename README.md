@@ -1,0 +1,1 @@
+Make sure to change the DATABASE_URL in database.py. 
