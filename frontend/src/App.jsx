@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import CreateViewModal from "./CreateViewModal";
 import "./App.css";
 
 const API_BASE = "http://127.0.0.1:8000";
@@ -101,6 +102,7 @@ export default function App() {
   const [tasks, setTasks] = useState([]);
   const [activeView, setActiveView] = useState("tasks");
   const [views, setViews] = useState([]);
+  const [showCreateViewModal, setShowCreateViewModal] = useState(false);
 
   const [newTask, setNewTask] = useState({
     title: "",
@@ -544,6 +546,14 @@ export default function App() {
               </span>
             );
           })}
+          <button
+            type="button"
+            className="view-tab"
+            title="Create a new SQL view"
+            onClick={() => setShowCreateViewModal(true)}
+          >
+            +
+          </button>
         </div>
 
         {error && <p className="error">{error}</p>}
@@ -695,6 +705,15 @@ export default function App() {
           </div>
         </form>
       </main>
+
+      {showCreateViewModal && (
+        <CreateViewModal
+          onClose={() => setShowCreateViewModal(false)}
+          onCreated={async () => {
+            await loadViews();
+          }}
+        />
+      )}
     </div>
   );
 }
