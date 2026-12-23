@@ -42,6 +42,49 @@ Sub-task → parent_task_id points to another row in tasks
 
 Because both use ON DELETE CASCADE, deleting a project deletes all its sub-projects and their tasks, and deleting a task deletes all its sub-tasks.
 
+(Quick PostgreSQL bonus: Once you have nested data, you can fetch an entire project tree or task tree in a single query using a WITH RECURSIVE Common Table Expression!)
+
 Business clarification: The hierarchy is strict. [Enforce the Parent-Container Rule in PostgreSQL]
 
+Commit message: feat: add nested projects/sub-tasks hierarchy, SQL views support, and minimal UI redesign
+
+Introduce a parent-container hierarchy for organizing work alongside
+PostgreSQL view inspection and a cleaner, production-style interface.
+
+Product & User-Facing Changes:
+- Projects & Sub-Projects: Added a left sidebar tree allowing users to
+  create, navigate, and nest sub-projects under parent containers.
+- Tasks & Sub-Tasks: Tasks now belong to a required parent project and
+  support nested sub-tasks indented directly inside the task table.
+- Safe Destructive Actions: Added explicit confirmation warnings before
+  deleting projects (noting cascade deletion of children), tasks, or
+  PostgreSQL views (reassuring that DROP VIEW leaves base table data intact).
+- Inline Editing & Creation: Preserved inline editing for title, status,
+  priority, and project reassignment, with a bottom "Add" row for quick
+  task entry and read-only enforcement on system columns.
+- Minimal UI Redesign: Applied a clean table-card layout with priority
+  pills, single-line formatted timestamps, and hover-reveal sidebar actions.
+
+Technical & Database Changes:
+- Models & Schema (backend/models.py, backend/schemas.py):
+  - Added self-referencing `Project` model (`parent_id` FK -> projects.id,
+    ON DELETE CASCADE) and `parent_task_id` FK on `Task`.
+  - Enforced `project_id NOT NULL` on `tasks` with `ON DELETE CASCADE`.
+  - Added Pydantic schemas for projects, tasks (with `TaskOut` alias),
+    and view creation/filtering.
+- API (backend/main.py):
+  - Added CRUD endpoints for `/projects`, `/projects/{id}/tasks`, and
+    updated `/tasks` routes to validate parent project/task ownership.
+  - Added `/views` endpoints to list `information_schema.views`, fetch
+    view data safely, and create/drop PostgreSQL views.
+- Frontend (frontend/src/App.jsx, frontend/src/App.css):
+  - Replaced flat list state with recursive tree rendering (`ProjectNode`
+    and `buildTaskTreeRows`) while fetching flat lists from the API.
+  - Added read-only view tab switching, `formatTimestamp()` (en-IN locale),
+    and priority badge styling.
+
+Migration Note:
+- Existing `tasks` rows require a valid non-null `project_id`, plus
+  `parent_id` on `projects` and `parent_task_id` on `tasks` before
+  starting the updated backend (`create_all()` will not alter existing tables).
 <-- 3rd commit -->
