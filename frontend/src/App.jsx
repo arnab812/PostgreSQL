@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import CreateViewModal from "./CreateViewModal";
+import AddCustomFieldModal from "./AddCustomFieldModal";
 import "./App.css";
 
 const API_BASE = "http://127.0.0.1:8000";
@@ -21,6 +22,20 @@ function formatTimestamp(val) {
     hour: "2-digit",
     minute: "2-digit",
   });
+}
+
+function formatCustomFieldValue(field, rawValue) {
+  if (rawValue === null || rawValue === undefined || rawValue === "") return "";
+  if (field.data_type === "currency") {
+    const num = Number(rawValue);
+    if (Number.isNaN(num)) return String(rawValue);
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency: field.config?.currency || "INR",
+    }).format(num);
+  }
+  if (field.data_type === "percent") return `${rawValue}%`;
+  return String(rawValue);
 }
 
 function ProjectNode({
@@ -104,6 +119,10 @@ export default function App() {
   const [views, setViews] = useState([]);
   const [showCreateViewModal, setShowCreateViewModal] = useState(false);
 
+  const [customFields, setCustomFields] = useState([]);
+  const [showAddFieldModal, setShowAddFieldModal] = useState(false);
+  const [editingField, setEditingField] = useState(null);
+
   const [newTask, setNewTask] = useState({
     title: "",
     completed: false,
@@ -134,7 +153,17 @@ export default function App() {
     }
   }
 
-  async function loadTasks(source = activeView, projId = activeProjectId) {
+  async function loadCustomFields(projId = activeProjectId) {
+    const url = projId
+      ? `${API_BASE}/custom-fields?project_id=${projId}`
+      : `${API_BASE}/custom-fields`;
+    const res = await fetch(url);
+    if (res.ok) {
+      setCustomFields(await res.json());
+    }
+  }
+
+  async function loadTasks(source = activeView, projId = activeProjectId, signal) {
     setError("");
     const url =
       source === "tasks"
@@ -143,7 +172,7 @@ export default function App() {
           : `${API_BASE}/tasks`
         : `${API_BASE}/views/${encodeURIComponent(source)}/data`;
 
-    const res = await fetch(url);
+    const res = await fetch(url, { signal });
     if (!res.ok) {
       setError(`Failed to load ${source}`);
       return;
@@ -158,8 +187,23 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    loadTasks(activeView, activeProjectId);
+    if (activeView === "tasks" && activeProjectId === null) {
+      return;
+    }
+
+    const controller = new AbortController();
+    loadTasks(activeView, activeProjectId, controller.signal).catch((err) => {
+      if (err.name !== "AbortError") {
+        setError(`Failed to load ${activeView}`);
+      }
+    });
+
+    return () => controller.abort();
   }, [activeView, activeProjectId]);
+
+  useEffect(() => {
+    loadCustomFields(activeProjectId);
+  }, [activeProjectId]);
 
   async function handleCreateProject(parentId = null) {
     const name = window.prompt(parentId ? "Sub-project name:" : "Project name:");
@@ -278,6 +322,22 @@ export default function App() {
     await loadViews();
   }
 
+  async function handleDeleteCustomField(field) {
+    const confirmed = window.confirm(
+      `Delete custom field "${field.name}" (${field.id})?\n\nThis removes the column definition from the UI.`
+    );
+    if (!confirmed) return;
+
+    const res = await fetch(`${API_BASE}/custom-fields/${field.id}`, {
+      method: "DELETE",
+    });
+    if (!res.ok) {
+      setError(`Failed to delete ${field.name}`);
+      return;
+    }
+    await loadCustomFields(activeProjectId);
+  }
+
   function startEdit(task, field) {
     if (READ_ONLY_COLUMNS.has(field) || activeView !== "tasks") return;
     setEditingCell({ taskId: task.id, field });
@@ -346,11 +406,36 @@ export default function App() {
     }
   }
 
+  async function commitCustomFieldEdit(task, field, nextValue) {
+    setSavingId(task.id);
+    setError("");
+    try {
+      const res = await fetch(`${API_BASE}/tasks/${task.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          custom_fields: { [field.id]: nextValue },
+        }),
+      });
+      if (!res.ok) {
+        const errData = await res.json().catch(() => ({}));
+        setError(errData.detail || `Failed to update ${field.name}`);
+        return;
+      }
+      await loadTasks(activeView, activeProjectId);
+      cancelEdit();
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   const isReadOnlyView = activeView !== "tasks";
   const displayRows = isReadOnlyView ? tasks : buildTaskTreeRows(tasks);
   const columns =
     tasks.length > 0
-      ? Object.keys(tasks[0]).filter((c) => c !== "_depth")
+      ? Object.keys(tasks[0]).filter(
+          (c) => c !== "_depth" && c !== "custom_fields"
+        )
       : [
           "id",
           "title",
@@ -576,6 +661,47 @@ export default function App() {
                       )}
                     </th>
                   ))}
+                  {!isReadOnlyView &&
+                    customFields.map((cf) => (
+                      <th key={cf.id} title={`ID: ${cf.id} (${cf.data_type})`}>
+                        {cf.name}
+                        <button
+                          type="button"
+                          className="view-close-btn"
+                          title={`Edit field ${cf.name}`}
+                          onClick={() => {
+                            setEditingField(cf);
+                            setShowAddFieldModal(true);
+                          }}
+                          style={{ marginLeft: 4 }}
+                        >
+                          ✎
+                        </button>
+                        <button
+                          type="button"
+                          className="view-close-btn"
+                          title={`Delete field ${cf.name}`}
+                          onClick={() => handleDeleteCustomField(cf)}
+                          style={{ marginLeft: 2 }}
+                        >
+                          ✕
+                        </button>
+                      </th>
+                    ))}
+                  {!isReadOnlyView && (
+                    <th>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => {
+                          setEditingField(null);
+                          setShowAddFieldModal(true);
+                        }}
+                      >
+                        + Field
+                      </button>
+                    </th>
+                  )}
                   {!isReadOnlyView && <th>action</th>}
                 </tr>
               </thead>
@@ -585,6 +711,81 @@ export default function App() {
                     {columns.map((col) => (
                       <td key={col}>{renderCell(task, col)}</td>
                     ))}
+                    {!isReadOnlyView &&
+                      customFields.map((cf) => {
+                        const val = task.custom_fields?.[cf.id];
+                        const isEditing =
+                          editingCell?.taskId === task.id &&
+                          editingCell?.field === cf.id;
+
+                        if (cf.data_type === "checkbox") {
+                          return (
+                            <td key={cf.id}>
+                              <input
+                                type="checkbox"
+                                checked={Boolean(val)}
+                                disabled={savingId === task.id}
+                                onChange={(e) =>
+                                  commitCustomFieldEdit(
+                                    task,
+                                    cf,
+                                    e.target.checked
+                                  )
+                                }
+                              />
+                            </td>
+                          );
+                        }
+
+                        if (isEditing) {
+                          const inputType =
+                            cf.data_type === "date"
+                              ? "date"
+                              : cf.data_type === "text"
+                              ? "text"
+                              : "number";
+                          return (
+                            <td key={cf.id}>
+                              <input
+                                autoFocus
+                                type={inputType}
+                                step="any"
+                                value={draftValue}
+                                onChange={(e) => setDraftValue(e.target.value)}
+                                onBlur={() =>
+                                  commitCustomFieldEdit(task, cf, draftValue)
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") {
+                                    e.preventDefault();
+                                    commitCustomFieldEdit(task, cf, draftValue);
+                                  }
+                                  if (e.key === "Escape") cancelEdit();
+                                }}
+                              />
+                            </td>
+                          );
+                        }
+
+                        return (
+                          <td key={cf.id}>
+                            <button
+                              type="button"
+                              className="cell-edit-btn"
+                              onClick={() => {
+                                setEditingCell({ taskId: task.id, field: cf.id });
+                                setDraftValue(val ?? "");
+                              }}
+                              title={`Click to edit ${cf.name}`}
+                            >
+                              {formatCustomFieldValue(cf, val) || (
+                                <span className="readonly-cell">—</span>
+                              )}
+                            </button>
+                          </td>
+                        );
+                      })}
+                    {!isReadOnlyView && <td />}
                     {!isReadOnlyView && (
                       <td>
                         <div className="action-cell">
@@ -693,6 +894,10 @@ export default function App() {
                       }
                       return <td key={col} />;
                     })}
+                    {customFields.map((cf) => (
+                      <td key={cf.id} />
+                    ))}
+                    <td />
                     <td>
                       <button type="submit" className="btn btn-primary">
                         Add
@@ -708,10 +913,23 @@ export default function App() {
 
       {showCreateViewModal && (
         <CreateViewModal
+          customFields={customFields}
           onClose={() => setShowCreateViewModal(false)}
           onCreated={async () => {
             await loadViews();
           }}
+        />
+      )}
+
+      {showAddFieldModal && (
+        <AddCustomFieldModal
+          activeProjectId={activeProjectId}
+          editingField={editingField}
+          onClose={() => {
+            setShowAddFieldModal(false);
+            setEditingField(null);
+          }}
+          onCreated={() => loadCustomFields(activeProjectId)}
         />
       )}
     </div>

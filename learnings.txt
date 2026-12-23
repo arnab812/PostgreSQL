@@ -88,3 +88,16 @@ Migration Note:
   `parent_id` on `projects` and `parent_task_id` on `tasks` before
   starting the updated backend (`create_all()` will not alter existing tables).
 <-- 3rd commit -->
+
+Learning from a bug: There is an UI bug (once in a while). Even with the projects filter "Personal", sometimes tasks in the project "Work" are showing up in the UI but is getting filtered with a refresh.
+-> This is a classic race condition in frontend/src/App.jsx caused by two overlapping fetch calls on initial load.Why It HappensIn your App.jsx:On mount, activeProjectId starts as null.Both useEffect hooks fire immediately:loadProjects() fetches /projectsloadTasks("tasks", null) fetches /tasks (all tasks across both Personal and Work) because projId is null.   When loadProjects() finishes, it calls setActiveProjectId(data[0].id) (Personal), which triggers a second loadTasks("tasks", 1) call to /projects/1/tasks.   Whichever response finishes last wins setTasks(...). Because /tasks returns more rows than /projects/1/tasks, it occasionally finishes after /projects/1/tasks and overwrites the UI with both Personal and Work tasks.   
+
+V,V.I: went from a single tasks table to hierarchical projects and sub-tasks, dynamic SQL views with column-to-column comparisons, and a flexible JSONB custom fields engine with immutable CF- IDs—all without writing a single ALTER TABLE per column.
+
+Even with AI writing boilerplate faster than ever, the hard part of software engineering hasn't really changed:
+
+Data modeling (deciding between JSONB vs. EAV vs. ALTER TABLE, enforcing constraints, using immutable IDs so renames don't break views)
+
+Safe API contracts (validating inputs with Pydantic, preventing race conditions in React with AbortController, translating user intent into type-cast SQL)
+
+Those are the exact foundations that hold up production SaaS apps—and make AI tools far more useful when you pair them with strong architecture decisions.

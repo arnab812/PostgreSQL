@@ -1,0 +1,12 @@
+Suggested Phased Rollout
+Phase 1 — Core Schema & Simple Types: custom_fields metadata + value storage for Text, Number, Currency, Percent, Date, Checkbox.
+
+    -- Learning: Understanding the relationship between custom_fields and tasks.
+    -- Learning: Understanding the relationship between custom_fields and projects.
+    -- We need to update the custom view creation to include the custom fields, that'd help us to define the filters and sorting on the custom fields.
+
+Phase 2 — Option-Based Types: Single select and Multi select (with option IDs and colors).
+
+Phase 3 — Formula Engine: Safe AST parser/evaluator, field-ID mapping, cycle detection, and read-time evaluation.
+
+Phase 4 — Relational Types & Rollups: Link to database, People, and parent-child rollups (e.g., summing sub-task Duration or Currency up to the parent task/project).

@@ -1,18 +1,32 @@
 import { useState } from "react";
 
-const ALL_COLUMNS = ["id", "title", "completed", "priority", "created_at", "updated_at"];
+const BASE_COLUMNS = [
+  { key: "id", label: "id" },
+  { key: "title", label: "title" },
+  { key: "completed", label: "completed" },
+  { key: "priority", label: "priority" },
+  { key: "created_at", label: "created_at" },
+  { key: "updated_at", label: "updated_at" },
+];
 const OPERATORS = ["=", "!=", ">", "<", ">=", "<=", "ILIKE"];
 const API_BASE = "http://localhost:8000";
 
-export default function CreateViewModal({ onClose, onCreated }) {
+export default function CreateViewModal({ customFields = [], onClose, onCreated }) {
   const [mode, setMode] = useState("builder"); // "builder" | "sql"
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
+  const allColumns = [
+    ...BASE_COLUMNS,
+    ...customFields.map((cf) => ({ key: cf.id, label: cf.name })),
+  ];
+
   // Builder state
   const [name, setName] = useState("");
   const [selectedCols, setSelectedCols] = useState(["id", "title", "priority", "completed"]);
-  const [filters, setFilters] = useState([{ column: "completed", operator: "=", value: "false" }]);
+  const [filters, setFilters] = useState([
+    { column: "completed", operator: "=", value: "false", value_type: "literal" },
+  ]);
   const [orderBy, setOrderBy] = useState("created_at");
   const [orderDir, setOrderDir] = useState("DESC");
 
@@ -21,14 +35,17 @@ export default function CreateViewModal({ onClose, onCreated }) {
     `CREATE VIEW my_custom_view AS\nSELECT id, title, priority, created_at, updated_at\nFROM tasks\nWHERE completed = true\nORDER BY updated_at DESC;`
   );
 
-  const toggleColumn = (col) => {
+  const toggleColumn = (colKey) => {
     setSelectedCols((prev) =>
-      prev.includes(col) ? prev.filter((c) => c !== col) : [...prev, col]
+      prev.includes(colKey) ? prev.filter((c) => c !== colKey) : [...prev, colKey]
     );
   };
 
   const addFilter = () => {
-    setFilters([...filters, { column: "priority", operator: "=", value: "high" }]);
+    setFilters([
+      ...filters,
+      { column: "priority", operator: "=", value: "high", value_type: "literal" },
+    ]);
   };
 
   const updateFilter = (idx, field, val) => {
@@ -112,14 +129,14 @@ export default function CreateViewModal({ onClose, onCreated }) {
               <div>
                 <strong>Columns:</strong>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 10, marginTop: 6 }}>
-                  {ALL_COLUMNS.map((col) => (
-                    <label key={col} style={{ fontSize: 14 }}>
+                  {allColumns.map((col) => (
+                    <label key={col.key} style={{ fontSize: 14 }}>
                       <input
                         type="checkbox"
-                        checked={selectedCols.includes(col)}
-                        onChange={() => toggleColumn(col)}
+                        checked={selectedCols.includes(col.key)}
+                        onChange={() => toggleColumn(col.key)}
                       />{" "}
-                      {col}
+                      {col.label}
                     </label>
                   ))}
                 </div>
@@ -136,8 +153,8 @@ export default function CreateViewModal({ onClose, onCreated }) {
                       value={f.column}
                       onChange={(e) => updateFilter(idx, "column", e.target.value)}
                     >
-                      {ALL_COLUMNS.map((c) => (
-                        <option key={c} value={c}>{c}</option>
+                      {allColumns.map((c) => (
+                        <option key={c.key} value={c.key}>{c.label}</option>
                       ))}
                     </select>
                     <select
@@ -148,12 +165,39 @@ export default function CreateViewModal({ onClose, onCreated }) {
                         <option key={op} value={op}>{op}</option>
                       ))}
                     </select>
-                    <input
-                      value={f.value}
-                      onChange={(e) => updateFilter(idx, "value", e.target.value)}
-                      placeholder="value"
-                      style={{ flex: 1 }}
-                    />
+                    <select
+                      value={f.value_type || "literal"}
+                      onChange={(e) => {
+                        const nextType = e.target.value;
+                        updateFilter(idx, "value_type", nextType);
+                        updateFilter(
+                          idx,
+                          "value",
+                          nextType === "column" ? allColumns[0]?.key || "" : ""
+                        );
+                      }}
+                    >
+                      <option value="literal">Value</option>
+                      <option value="column">Field</option>
+                    </select>
+                    {f.value_type === "column" ? (
+                      <select
+                        value={f.value}
+                        onChange={(e) => updateFilter(idx, "value", e.target.value)}
+                        style={{ flex: 1 }}
+                      >
+                        {allColumns.map((c) => (
+                          <option key={c.key} value={c.key}>{c.label}</option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        value={f.value}
+                        onChange={(e) => updateFilter(idx, "value", e.target.value)}
+                        placeholder="value"
+                        style={{ flex: 1 }}
+                      />
+                    )}
                     <button type="button" onClick={() => removeFilter(idx)}>🗑</button>
                   </div>
                 ))}
@@ -167,8 +211,8 @@ export default function CreateViewModal({ onClose, onCreated }) {
                     onChange={(e) => setOrderBy(e.target.value)}
                     style={{ width: "100%", padding: 6 }}
                   >
-                    {ALL_COLUMNS.map((c) => (
-                      <option key={c} value={c}>{c}</option>
+                    {allColumns.map((c) => (
+                      <option key={c.key} value={c.key}>{c.label}</option>
                     ))}
                   </select>
                 </label>
@@ -222,8 +266,8 @@ const styles = {
     background: "#fff",
     padding: 20,
     borderRadius: 8,
-    width: 520,
-    maxWidth: "92vw",
+    width: 600,
+    maxWidth: "94vw",
     boxShadow: "0 10px 30px rgba(0,0,0,0.2)",
   },
   tab: { padding: "6px 14px", border: "1px solid #ccc", background: "#f5f5f5", cursor: "pointer" },

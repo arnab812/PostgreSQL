@@ -22,6 +22,158 @@ app.add_middleware(
 
 
 # --------------------
+# Custom field helpers
+# --------------------
+def validate_custom_field_value(data_type: str, value):
+    if value is None or value == "":
+        return None
+    if data_type == "text":
+        return str(value)
+    if data_type in ("number", "currency", "percent"):
+        try:
+            return float(value)
+        except (TypeError, ValueError):
+            raise HTTPException(
+                status_code=400, detail=f"Expected a numeric value for {data_type}"
+            )
+    if data_type == "checkbox":
+        return bool(value)
+    if data_type == "date":
+        return str(value)  # ISO YYYY-MM-DD
+    return value
+
+
+def validate_and_merge_custom_fields(
+    db: Session, existing: dict | None, incoming: dict
+) -> dict:
+    if not incoming:
+        return dict(existing or {})
+
+    field_ids = list(incoming.keys())
+    defs = {
+        f.id: f
+        for f in db.query(models.CustomField)
+        .filter(models.CustomField.id.in_(field_ids))
+        .all()
+    }
+    merged = dict(existing or {})
+    for key, raw_val in incoming.items():
+        if key not in defs:
+            raise HTTPException(
+                status_code=404, detail=f"Custom field {key} not found"
+            )
+        merged[key] = validate_custom_field_value(defs[key].data_type, raw_val)
+    return merged
+
+
+def cf_sql_expr(field: models.CustomField) -> str:
+    """Return a safe PostgreSQL JSONB extraction expression typed by data_type."""
+    base = f"(custom_fields->>'{field.id}')"
+    if field.data_type in ("number", "currency", "percent"):
+        return f"NULLIF({base}, '')::numeric"
+    if field.data_type == "checkbox":
+        return f"NULLIF({base}, '')::boolean"
+    if field.data_type == "date":
+        return f"NULLIF({base}, '')::date"
+    return base
+
+
+# --------------------
+# Custom Fields
+# --------------------
+@app.get("/custom-fields", response_model=list[schemas.CustomFieldResponse])
+def list_custom_fields(project_id: int | None = None, db: Session = Depends(get_db)):
+    query = db.query(models.CustomField)
+    if project_id is not None:
+        query = query.filter(
+            (models.CustomField.project_id == None)
+            | (models.CustomField.project_id == project_id)
+        )
+    return query.order_by(models.CustomField.created_at.asc()).all()
+
+
+@app.post(
+    "/custom-fields", response_model=schemas.CustomFieldResponse, status_code=201
+)
+def create_custom_field(
+    payload: schemas.CustomFieldCreate, db: Session = Depends(get_db)
+):
+    if payload.project_id is not None:
+        project = (
+            db.query(models.Project)
+            .filter(models.Project.id == payload.project_id)
+            .first()
+        )
+        if not project:
+            raise HTTPException(status_code=404, detail="Project not found")
+
+    field = models.CustomField(
+        id=models.generate_custom_field_id(),
+        name=payload.name.strip(),
+        data_type=payload.data_type,
+        project_id=payload.project_id,
+        config=payload.config,
+    )
+    db.add(field)
+    db.commit()
+    db.refresh(field)
+    return field
+
+@app.patch("/custom-fields/{field_id}", response_model=schemas.CustomFieldResponse)
+def update_custom_field(
+    field_id: str,
+    payload: schemas.CustomFieldUpdate,
+    db: Session = Depends(get_db),
+):
+    field = (
+        db.query(models.CustomField)
+        .filter(models.CustomField.id == field_id)
+        .first()
+    )
+    if not field:
+        raise HTTPException(status_code=404, detail="Custom field not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+
+    if "name" in updates and updates["name"] is not None:
+        cleaned = updates["name"].strip()
+        if not cleaned:
+            raise HTTPException(status_code=400, detail="Field name cannot be empty")
+        field.name = cleaned
+
+    if "project_id" in updates:
+        proj_id = updates["project_id"]
+        if proj_id is not None:
+            project = (
+                db.query(models.Project)
+                .filter(models.Project.id == proj_id)
+                .first()
+            )
+            if not project:
+                raise HTTPException(status_code=404, detail="Project not found")
+        field.project_id = proj_id
+
+    if "config" in updates and updates["config"] is not None:
+        field.config = updates["config"]
+
+    db.commit()
+    db.refresh(field)
+    return field
+
+@app.delete("/custom-fields/{field_id}", status_code=204)
+def delete_custom_field(field_id: str, db: Session = Depends(get_db)):
+    field = (
+        db.query(models.CustomField)
+        .filter(models.CustomField.id == field_id)
+        .first()
+    )
+    if not field:
+        raise HTTPException(status_code=404, detail="Custom field not found")
+    db.delete(field)
+    db.commit()
+
+
+# --------------------
 # Projects (with sub-projects)
 # --------------------
 @app.get("/projects", response_model=list[schemas.ProjectResponse])
@@ -40,8 +192,44 @@ def create_project(payload: schemas.ProjectCreate, db: Session = Depends(get_db)
         if not parent:
             raise HTTPException(status_code=404, detail="Parent project not found")
 
-    project = models.Project(name=payload.name.strip(), parent_id=payload.parent_id)
+    validated_cf = validate_and_merge_custom_fields(db, {}, payload.custom_fields)
+    project = models.Project(
+        name=payload.name.strip(),
+        parent_id=payload.parent_id,
+        custom_fields=validated_cf,
+    )
     db.add(project)
+    db.commit()
+    db.refresh(project)
+    return project
+
+
+@app.patch("/projects/{project_id}", response_model=schemas.ProjectResponse)
+def update_project(
+    project_id: int, payload: schemas.ProjectUpdate, db: Session = Depends(get_db)
+):
+    project = (
+        db.query(models.Project).filter(models.Project.id == project_id).first()
+    )
+    if not project:
+        raise HTTPException(status_code=404, detail="Project not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+
+    if "parent_id" in updates and updates["parent_id"] == project_id:
+        raise HTTPException(
+            status_code=400, detail="Project cannot be its own parent"
+        )
+
+    if "custom_fields" in updates and updates["custom_fields"] is not None:
+        incoming = updates.pop("custom_fields")
+        project.custom_fields = validate_and_merge_custom_fields(
+            db, project.custom_fields, incoming
+        )
+
+    for field, value in updates.items():
+        setattr(project, field, value)
+
     db.commit()
     db.refresh(project)
     return project
@@ -105,12 +293,14 @@ def create_task(task: schemas.TaskCreate, db: Session = Depends(get_db)):
                 status_code=400, detail="Sub-task must belong to the same project"
             )
 
+    validated_cf = validate_and_merge_custom_fields(db, {}, task.custom_fields)
     db_task = models.Task(
         title=task.title,
         completed=task.completed,
         priority=task.priority,
         project_id=task.project_id,
         parent_task_id=task.parent_task_id,
+        custom_fields=validated_cf,
     )
     db.add(db_task)
     db.commit()
@@ -149,6 +339,12 @@ def update_task(
         )
         if not parent_task:
             raise HTTPException(status_code=404, detail="Parent task not found")
+
+    if "custom_fields" in updates and updates["custom_fields"] is not None:
+        incoming = updates.pop("custom_fields")
+        task.custom_fields = validate_and_merge_custom_fields(
+            db, task.custom_fields, incoming
+        )
 
     for field, value in updates.items():
         setattr(task, field, value)
@@ -217,34 +413,83 @@ def create_view_builder(
             status_code=400, detail="View name must be alphanumeric/underscores"
         )
 
-    if not payload.columns or not set(payload.columns).issubset(schemas.ALLOWED_COLUMNS):
-        raise HTTPException(status_code=400, detail="Invalid columns selected")
+    if not payload.columns:
+        raise HTTPException(status_code=400, detail="Select at least one column")
 
-    cols_sql = ", ".join(f'"{c}"' for c in payload.columns)
-    sql = f'CREATE VIEW public."{payload.name}" AS SELECT {cols_sql} FROM public.tasks'
+    cf_defs = {f.id: f for f in db.query(models.CustomField).all()}
+
+    select_parts = []
+    for col in payload.columns:
+        if col in schemas.ALLOWED_COLUMNS:
+            select_parts.append(f'"{col}"')
+        elif col in cf_defs:
+            f = cf_defs[col]
+            safe_alias = f.name.replace('"', '""')
+            select_parts.append(f'{cf_sql_expr(f)} AS "{safe_alias}"')
+        else:
+            raise HTTPException(status_code=400, detail=f"Invalid column: {col}")
+
+    sql = f'CREATE VIEW public."{payload.name}" AS SELECT {", ".join(select_parts)} FROM public.tasks'
 
     where_clauses = []
-    for f in payload.filters:
-        if f.column not in schemas.ALLOWED_COLUMNS:
-            raise HTTPException(
-                status_code=400, detail=f"Invalid filter column: {f.column}"
-            )
-        if f.column == "completed":
-            val = "true" if str(f.value).lower() == "true" else "false"
-            where_clauses.append(f'"{f.column}" {f.operator} {val}')
-        elif f.column in {"id", "project_id", "parent_task_id"}:
-            where_clauses.append(f'"{f.column}" {f.operator} {int(f.value)}')
+    for flt in payload.filters:
+        if flt.column in schemas.ALLOWED_COLUMNS:
+            col_expr = f'"{flt.column}"'
+            is_bool = flt.column == "completed"
+            is_num = flt.column in {"id", "project_id", "parent_task_id"}
+        elif flt.column in cf_defs:
+            f = cf_defs[flt.column]
+            col_expr = cf_sql_expr(f)
+            is_bool = f.data_type == "checkbox"
+            is_num = f.data_type in ("number", "currency", "percent")
         else:
-            safe_val = str(f.value).replace("'", "''")
-            if f.operator == "ILIKE":
+            raise HTTPException(
+                status_code=400, detail=f"Invalid filter column: {flt.column}"
+            )
+
+        if flt.value_type == "column":
+            rhs_col = str(flt.value)
+            if rhs_col in schemas.ALLOWED_COLUMNS:
+                rhs_expr = f'"{rhs_col}"'
+            elif rhs_col in cf_defs:
+                rhs_expr = cf_sql_expr(cf_defs[rhs_col])
+            else:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid comparison column: {rhs_col}",
+                )
+            where_clauses.append(f"{col_expr} {flt.operator} {rhs_expr}")
+            continue
+
+        if is_bool:
+            val = "true" if str(flt.value).lower() == "true" else "false"
+            where_clauses.append(f"{col_expr} {flt.operator} {val}")
+        elif is_num:
+            try:
+                num_val = float(flt.value)
+            except (TypeError, ValueError):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Numeric filter required for column '{flt.column}'",
+                )
+            where_clauses.append(f"{col_expr} {flt.operator} {num_val}")
+        else:
+            safe_val = str(flt.value).replace("'", "''")
+            if flt.operator == "ILIKE":
                 safe_val = f"%{safe_val}%"
-            where_clauses.append(f'"{f.column}" {f.operator} \'{safe_val}\'')
+            where_clauses.append(f"{col_expr} {flt.operator} '{safe_val}'")
 
     if where_clauses:
         sql += " WHERE " + " AND ".join(where_clauses)
 
-    if payload.order_by and payload.order_by in schemas.ALLOWED_COLUMNS:
-        sql += f' ORDER BY "{payload.order_by}" {payload.order_dir}'
+    if payload.order_by:
+        if payload.order_by in schemas.ALLOWED_COLUMNS:
+            sql += f' ORDER BY "{payload.order_by}" {payload.order_dir}'
+        elif payload.order_by in cf_defs:
+            sql += (
+                f" ORDER BY {cf_sql_expr(cf_defs[payload.order_by])} "
+                f"{payload.order_dir}"
+            )
 
     try:
         db.execute(text(sql))
