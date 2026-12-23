@@ -1,0 +1,142 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import AddCustomFieldModal from "./AddCustomFieldModal";
+import CreateViewModal from "./CreateViewModal";
+import App from "./App";
+
+describe("AddCustomFieldModal", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("creates a custom field without any custom ID input", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({ id: "CF-ABC123", name: "Budget", data_type: "currency" }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const onCreated = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    render(
+      <AddCustomFieldModal activeProjectId={1} onClose={onClose} onCreated={onCreated} />
+    );
+
+    expect(screen.queryByPlaceholderText(/CF-BUDGET/i)).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByPlaceholderText(/Budget/i), {
+      target: { value: "Budget" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /create field/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:8000/custom-fields",
+        expect.objectContaining({ method: "POST" })
+      );
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.id).toBeUndefined();
+    expect(onCreated).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("edits an existing custom field via PATCH", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(
+      <AddCustomFieldModal
+        activeProjectId={1}
+        editingField={{
+          id: "CF-999",
+          name: "Budget",
+          data_type: "currency",
+          project_id: 1,
+          config: { currency: "INR" },
+        }}
+        onClose={vi.fn()}
+        onCreated={vi.fn().mockResolvedValue(undefined)}
+      />
+    );
+
+    fireEvent.change(screen.getByDisplayValue("Budget"), {
+      target: { value: "Approved Budget" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    await waitFor(() => {
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:8000/custom-fields/CF-999",
+        expect.objectContaining({ method: "PATCH" })
+      );
+    });
+  });
+});
+
+describe("CreateViewModal", () => {
+  it("supports custom fields and column-to-column filters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const fields = [
+      { id: "CF-BUDGET", name: "Budget", data_type: "currency" },
+      { id: "CF-APPR", name: "Approved Budget", data_type: "currency" },
+    ];
+
+    render(
+      <CreateViewModal customFields={fields} onClose={vi.fn()} onCreated={vi.fn()} />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/high_priority_pending/i), {
+      target: { value: "under_budget" },
+    });
+
+    // Switch filter RHS from Value to Field
+    const modeSelects = screen.getAllByDisplayValue("literal");
+    fireEvent.change(modeSelects[0], { target: { value: "column" } });
+
+    const combos = screen.getAllByRole("combobox");
+    // Filter column -> Approved Budget, RHS column -> Budget
+    fireEvent.change(combos[0], { target: { value: "CF-APPR" } });
+    fireEvent.change(combos[1], { target: { value: "<" } });
+    fireEvent.change(combos[3], { target: { value: "CF-BUDGET" } });
+
+    fireEvent.click(screen.getByRole("button", { name: /create view/i }));
+
+    await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+    const payload = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(payload.filters[0]).toEqual({
+      column: "CF-APPR",
+      operator: "<",
+      value: "CF-BUDGET",
+      value_type: "column",
+    });
+  });
+});
+
+describe("App race-condition guard", () => {
+  it("does not request unfiltered /tasks before activeProjectId is loaded", async () => {
+    const urls = [];
+    const fetchMock = vi.fn(async (url) => {
+      const u = String(url);
+      urls.push(u);
+      if (u.endsWith("/projects")) {
+        return { ok: true, json: async () => [{ id: 1, name: "Personal", parent_id: null }] };
+      }
+      if (u.endsWith("/views")) {
+        return { ok: true, json: async () => [] };
+      }
+      return { ok: true, json: async () => [] };
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<App />);
+
+    await waitFor(() => {
+      expect(urls.some((u) => u.endsWith("/projects/1/tasks"))).toBe(true);
+    });
+    expect(urls.some((u) => u.endsWith("/tasks"))).toBe(false);
+  });
+});
