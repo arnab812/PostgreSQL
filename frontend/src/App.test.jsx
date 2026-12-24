@@ -14,6 +14,7 @@ vi.mock("./CreateViewModal", () => ({
 
 const projectsFixture = [{ id: 1, name: "Personal", parent_id: null }];
 const viewsFixture = [{ name: "pending_tasks_view" }];
+const customFieldsFixture = [];
 const tasksFixture = [
   {
     id: 10,
@@ -22,6 +23,7 @@ const tasksFixture = [
     priority: "high",
     project_id: 1,
     parent_task_id: null,
+    custom_fields: {},
     created_at: "2026-12-23T10:00:00+05:30",
     updated_at: "2026-12-23T10:00:00+05:30",
   },
@@ -33,16 +35,21 @@ describe("App regressions", () => {
   beforeEach(() => {
     fetchMock = vi.fn(async (url, init) => {
       const u = String(url);
-      if (u.endsWith("/projects")) {
+      const pathname = new URL(u).pathname;
+
+      if (pathname === "/projects") {
         return { ok: true, json: async () => projectsFixture };
       }
-      if (u.endsWith("/views")) {
+      if (pathname === "/views") {
         return { ok: true, json: async () => viewsFixture };
       }
-      if (u.includes("/projects/1/tasks")) {
+      if (pathname === "/custom-fields") {
+        return { ok: true, json: async () => customFieldsFixture };
+      }
+      if (pathname === "/projects/1/tasks") {
         return { ok: true, json: async () => tasksFixture };
       }
-      if (u.includes("/views/pending_tasks_view/data")) {
+      if (pathname === "/views/pending_tasks_view/data") {
         return {
           ok: true,
           json: async () => ({ columns: ["id", "title"], rows: [] }),
@@ -51,7 +58,7 @@ describe("App regressions", () => {
       if (init?.method === "DELETE") {
         return { ok: true, status: 204, json: async () => ({}) };
       }
-      return { ok: true, json: async () => ({}) };
+      return { ok: true, json: async () => [] };
     });
     vi.stubGlobal("fetch", fetchMock);
   });

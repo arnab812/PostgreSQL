@@ -82,7 +82,7 @@ class CustomField(Base):
         CheckConstraint(
             "id ~ '^CF-[A-Za-z0-9]{1,20}$'",
             name="valid_custom_field_id",
-        ),
+        ).execute_if(dialect="postgresql"),
     )
 
     id = Column(String(23), primary_key=True, default=generate_custom_field_id)

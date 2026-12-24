@@ -1,5 +1,5 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import AddCustomFieldModal from "./AddCustomFieldModal";
 import CreateViewModal from "./CreateViewModal";
 import App from "./App";
@@ -7,6 +7,11 @@ import App from "./App";
 describe("AddCustomFieldModal", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
   });
 
   it("creates a custom field without any custom ID input", async () => {
@@ -23,7 +28,7 @@ describe("AddCustomFieldModal", () => {
       <AddCustomFieldModal activeProjectId={1} onClose={onClose} onCreated={onCreated} />
     );
 
-    expect(screen.queryByPlaceholderText(/CF-BUDGET/i)).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/CF-BUDGET/i)).toBeNull();
 
     fireEvent.change(screen.getByPlaceholderText(/Budget/i), {
       target: { value: "Budget" },
@@ -76,6 +81,11 @@ describe("AddCustomFieldModal", () => {
 });
 
 describe("CreateViewModal", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   it("supports custom fields and column-to-column filters", async () => {
     const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     vi.stubGlobal("fetch", fetchMock);
@@ -85,7 +95,7 @@ describe("CreateViewModal", () => {
       { id: "CF-APPR", name: "Approved Budget", data_type: "currency" },
     ];
 
-    render(
+    const { container } = render(
       <CreateViewModal customFields={fields} onClose={vi.fn()} onCreated={vi.fn()} />
     );
 
@@ -93,12 +103,13 @@ describe("CreateViewModal", () => {
       target: { value: "under_budget" },
     });
 
-    // Switch filter RHS from Value to Field
-    const modeSelects = screen.getAllByDisplayValue("literal");
-    fireEvent.change(modeSelects[0], { target: { value: "column" } });
+    // Switch filter RHS from Value ("literal") to Field ("column")
+    const modeSelect = container.querySelector('select[value="literal"]');
+    expect(modeSelect).not.toBeNull();
+    fireEvent.change(modeSelect, { target: { value: "column" } });
 
     const combos = screen.getAllByRole("combobox");
-    // Filter column -> Approved Budget, RHS column -> Budget
+    // combos: [filterCol, filterOp, filterValueType, filterRhsCol, orderBy, orderDir]
     fireEvent.change(combos[0], { target: { value: "CF-APPR" } });
     fireEvent.change(combos[1], { target: { value: "<" } });
     fireEvent.change(combos[3], { target: { value: "CF-BUDGET" } });
@@ -117,6 +128,11 @@ describe("CreateViewModal", () => {
 });
 
 describe("App race-condition guard", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+
   it("does not request unfiltered /tasks before activeProjectId is loaded", async () => {
     const urls = [];
     const fetchMock = vi.fn(async (url) => {
@@ -128,6 +144,9 @@ describe("App race-condition guard", () => {
       if (u.endsWith("/views")) {
         return { ok: true, json: async () => [] };
       }
+      if (u.includes("/custom-fields")) {
+        return { ok: true, json: async () => [] };
+      }
       return { ok: true, json: async () => [] };
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -135,8 +154,8 @@ describe("App race-condition guard", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(urls.some((u) => u.endsWith("/projects/1/tasks"))).toBe(true);
+      expect(urls.some((u) => new URL(u).pathname === "/projects/1/tasks")).toBe(true);
     });
-    expect(urls.some((u) => u.endsWith("/tasks"))).toBe(false);
+    expect(urls.some((u) => new URL(u).pathname === "/tasks")).toBe(false);
   });
 });

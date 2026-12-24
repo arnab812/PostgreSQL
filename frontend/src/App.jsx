@@ -159,7 +159,8 @@ export default function App() {
       : `${API_BASE}/custom-fields`;
     const res = await fetch(url);
     if (res.ok) {
-      setCustomFields(await res.json());
+      const data = await res.json();
+      setCustomFields(Array.isArray(data) ? data : data.fields ?? []);
     }
   }
 
