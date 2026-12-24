@@ -101,3 +101,26 @@ Data modeling (deciding between JSONB vs. EAV vs. ALTER TABLE, enforcing constra
 Safe API contracts (validating inputs with Pydantic, preventing race conditions in React with AbortController, translating user intent into type-cast SQL)
 
 Those are the exact foundations that hold up production SaaS apps—and make AI tools far more useful when you pair them with strong architecture decisions.
+
+<-- Go-To-Production Considerations -->
+What does become a real problem in production is letting user-created views become actual PostgreSQL CREATE VIEW objects in the public schema, especially once you have multiple users, workspaces, or frequent schema/field edits.
+
+Why CREATE VIEW Breaks Down in Production
+Global namespace collisions: Two users or projects can't both create a view named high_priority_pending in the same public schema.
+
+Schema & migration lock-in: If you ever need to alter a column type or rename a base column in tasks, PostgreSQL blocks ALTER TABLE until every dependent view is dropped and recreated.
+
+No built-in tenant/project isolation: Views in Postgres don't automatically scope to the current user's project_id unless you enforce Row-Level Security (RLS) or inject a filter on every query.
+
+DDL overhead & permissions: Letting an application user execute CREATE VIEW / DROP VIEW in production requires elevated DDL privileges that are usually locked down in managed Postgres environments.
+
+The Production Pattern (Saved Views as Metadata)
+When you're ready to harden this for production (or before Phase 2/3 grows), the clean SaaS pattern is the same one you already used for custom_fields:
+
+Store each view's definition as a row in a saved_views table (id, name, project_id, columns JSONB, filters JSONB, order_by, order_dir).
+
+Keep POST /views/builder writing metadata to saved_views instead of executing CREATE VIEW.
+
+Compile the SELECT ... WHERE ... ORDER BY ... query dynamically inside GET /views/{id}/data using your existing filter/expression builder (with parameterized values).
+
+That keeps your public schema completely clean, lets every project have its own high_priority_pending view, and means migrations on tasks won't fail due to orphaned views. For learning PostgreSQL right now, keeping CREATE VIEW in dev is great—just plan to switch to a saved_views metadata table if you deploy it for real users.
