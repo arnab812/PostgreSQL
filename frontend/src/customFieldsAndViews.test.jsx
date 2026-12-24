@@ -95,7 +95,7 @@ describe("CreateViewModal", () => {
       { id: "CF-APPR", name: "Approved Budget", data_type: "currency" },
     ];
 
-    const { container } = render(
+    render(
       <CreateViewModal customFields={fields} onClose={vi.fn()} onCreated={vi.fn()} />
     );
 
@@ -103,16 +103,17 @@ describe("CreateViewModal", () => {
       target: { value: "under_budget" },
     });
 
-    // Switch filter RHS from Value ("literal") to Field ("column")
-    const modeSelect = container.querySelector('select[value="literal"]');
-    expect(modeSelect).not.toBeNull();
+    const combos = screen.getAllByRole("combobox");
+    // combos: [filterCol, filterOp, filterValueType, filterRhsInput, orderBy, orderDir]
+    const modeSelect = combos[2];
+    expect(modeSelect.value).toBe("literal");
     fireEvent.change(modeSelect, { target: { value: "column" } });
 
-    const combos = screen.getAllByRole("combobox");
-    // combos: [filterCol, filterOp, filterValueType, filterRhsCol, orderBy, orderDir]
-    fireEvent.change(combos[0], { target: { value: "CF-APPR" } });
-    fireEvent.change(combos[1], { target: { value: "<" } });
-    fireEvent.change(combos[3], { target: { value: "CF-BUDGET" } });
+    const updatedCombos = screen.getAllByRole("combobox");
+    // updatedCombos: [filterCol, filterOp, filterValueType, filterRhsCol, orderBy, orderDir]
+    fireEvent.change(updatedCombos[0], { target: { value: "CF-APPR" } });
+    fireEvent.change(updatedCombos[1], { target: { value: "<" } });
+    fireEvent.change(updatedCombos[3], { target: { value: "CF-BUDGET" } });
 
     fireEvent.click(screen.getByRole("button", { name: /create view/i }));
 

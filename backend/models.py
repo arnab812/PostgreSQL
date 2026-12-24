@@ -1,13 +1,16 @@
 import secrets
 import string
 from sqlalchemy import (
-    Column,
-    Integer,
-    String,
     Boolean,
-    DateTime,
     CheckConstraint,
+    Column,
+    DateTime,
+    DDL,
     ForeignKey,
+    Integer,
+    JSON,
+    String,
+    event,
     func,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -15,6 +18,8 @@ from sqlalchemy.orm import relationship
 from database import Base
 
 ALPHANUM = string.ascii_uppercase + string.digits
+
+JSONBType = JSON().with_variant(JSONB(), "postgresql")
 
 
 def generate_custom_field_id(length: int = 12) -> str:
@@ -31,7 +36,7 @@ class Project(Base):
     parent_id = Column(
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    custom_fields = Column(JSONB, nullable=False, server_default="{}")
+    custom_fields = Column(JSONBType, nullable=False, server_default="{}")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
 
     parent = relationship("Project", remote_side=[id], back_populates="sub_projects")
@@ -59,7 +64,7 @@ class Task(Base):
     parent_task_id = Column(
         Integer, ForeignKey("tasks.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    custom_fields = Column(JSONB, nullable=False, server_default="{}")
+    custom_fields = Column(JSONBType, nullable=False, server_default="{}")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(
         DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
@@ -79,10 +84,6 @@ class CustomField(Base):
             "data_type IN ('text', 'number', 'currency', 'percent', 'date', 'checkbox')",
             name="valid_custom_field_type",
         ),
-        CheckConstraint(
-            "id ~ '^CF-[A-Za-z0-9]{1,20}$'",
-            name="valid_custom_field_id",
-        ).execute_if(dialect="postgresql"),
     )
 
     id = Column(String(23), primary_key=True, default=generate_custom_field_id)
@@ -91,5 +92,16 @@ class CustomField(Base):
     project_id = Column(
         Integer, ForeignKey("projects.id", ondelete="CASCADE"), nullable=True, index=True
     )
-    config = Column(JSONB, nullable=False, server_default="{}")
+    config = Column(JSONBType, nullable=False, server_default="{}")
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+event.listen(
+    CustomField.__table__,
+    "after_create",
+    DDL(
+        "ALTER TABLE custom_fields "
+        "ADD CONSTRAINT valid_custom_field_id "
+        "CHECK (id ~ '^CF-[A-Za-z0-9]{1,20}$')"
+    ).execute_if(dialect="postgresql"),
+)
