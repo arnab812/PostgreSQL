@@ -51,14 +51,15 @@ function ProjectNode({
   const isActive = activeProjectId === project.id;
 
   return (
-    <div style={{ marginLeft: depth * 14 }}>
+    <div style={{ marginLeft: depth * 12 }}>
       <div
         className={`project-row ${isActive ? "active" : ""}`}
         onClick={() => onSelect(project.id)}
       >
         <span className="project-name" title={project.name}>
-          {depth > 0 ? "↳ " : ""}
-          {project.name}
+          <span>{children.length > 0 ? "▾" : "▸"}</span>
+          <span>📁</span>
+          <span>{project.name}</span>
         </span>
         <span className="project-actions">
           <button
@@ -101,7 +102,6 @@ function ProjectNode({
   );
 }
 
-// Flatten tasks tree into ordered rows with a `_depth` property for indentation
 function buildTaskTreeRows(tasks, parentId = null, depth = 0) {
   return tasks
     .filter((t) => (t.parent_task_id ?? null) === parentId)
@@ -123,6 +123,7 @@ export default function App() {
   const [showAddFieldModal, setShowAddFieldModal] = useState(false);
   const [editingField, setEditingField] = useState(null);
 
+  const [searchQuery, setSearchQuery] = useState("");
   const [newTask, setNewTask] = useState({
     title: "",
     completed: false,
@@ -138,8 +139,8 @@ export default function App() {
     const res = await fetch(`${API_BASE}/projects`);
     if (res.ok) {
       const data = await res.json();
-      setProjects(data);
-      if (activeProjectId === null && data.length > 0) {
+      setProjects(Array.isArray(data) ? data : []);
+      if (activeProjectId === null && Array.isArray(data) && data.length > 0) {
         setActiveProjectId(data[0].id);
       }
     }
@@ -188,15 +189,11 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (activeView === "tasks" && activeProjectId === null) {
-      return;
-    }
+    if (activeView === "tasks" && activeProjectId === null) return;
 
     const controller = new AbortController();
     loadTasks(activeView, activeProjectId, controller.signal).catch((err) => {
-      if (err.name !== "AbortError") {
-        setError(`Failed to load ${activeView}`);
-      }
+      if (err.name !== "AbortError") setError(`Failed to load ${activeView}`);
     });
 
     return () => controller.abort();
@@ -238,9 +235,7 @@ export default function App() {
       setError("Failed to delete project");
       return;
     }
-    if (activeProjectId === projectId) {
-      setActiveProjectId(null);
-    }
+    if (activeProjectId === projectId) setActiveProjectId(null);
     await loadProjects();
   }
 
@@ -357,35 +352,22 @@ export default function App() {
 
     if (field === "title") {
       const cleaned = String(rawValue).trim();
-      if (!cleaned || cleaned === task.title) {
-        cancelEdit();
-        return;
-      }
+      if (!cleaned || cleaned === task.title) return cancelEdit();
       payload.title = cleaned;
     } else if (field === "completed") {
       const boolValue = Boolean(rawValue);
-      if (boolValue === Boolean(task.completed)) {
-        cancelEdit();
-        return;
-      }
+      if (boolValue === Boolean(task.completed)) return cancelEdit();
       payload.completed = boolValue;
     } else if (field === "priority") {
-      if (rawValue === task.priority) {
-        cancelEdit();
-        return;
-      }
+      if (rawValue === task.priority) return cancelEdit();
       payload.priority = rawValue;
     } else if (field === "project_id") {
       const projId = Number(rawValue);
-      if (projId === task.project_id) {
-        cancelEdit();
-        return;
-      }
+      if (projId === task.project_id) return cancelEdit();
       payload.project_id = projId;
       payload.parent_task_id = null;
     } else {
-      cancelEdit();
-      return;
+      return cancelEdit();
     }
 
     setSavingId(task.id);
@@ -431,21 +413,29 @@ export default function App() {
   }
 
   const isReadOnlyView = activeView !== "tasks";
-  const displayRows = isReadOnlyView ? tasks : buildTaskTreeRows(tasks);
+  const allRows = isReadOnlyView ? tasks : buildTaskTreeRows(tasks);
+  const displayRows = searchQuery.trim()
+    ? allRows.filter((r) =>
+      String(r.title || "")
+        .toLowerCase()
+        .includes(searchQuery.trim().toLowerCase())
+    )
+    : allRows;
+
   const columns =
     tasks.length > 0
       ? Object.keys(tasks[0]).filter(
-          (c) => c !== "_depth" && c !== "custom_fields"
-        )
+        (c) => c !== "_depth" && c !== "custom_fields"
+      )
       : [
-          "id",
-          "title",
-          "completed",
-          "priority",
-          "project_id",
-          "created_at",
-          "updated_at",
-        ];
+        "id",
+        "title",
+        "completed",
+        "priority",
+        "project_id",
+        "created_at",
+        "updated_at",
+      ];
 
   const rootProjects = projects.filter((p) => p.parent_id === null);
   const activeProject = projects.find((p) => p.id === activeProjectId);
@@ -561,20 +551,38 @@ export default function App() {
 
   return (
     <div className="app-shell">
-      {/* Sidebar: Projects & Sub-Projects */}
+      {/* Dark Slate Sidebar */}
       <aside className="sidebar">
-        <div className="sidebar-header">
-          <span className="sidebar-title">Projects</span>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => handleCreateProject(null)}
-          >
-            + New
-          </button>
+        <div className="sidebar-brand">
+          <div className="brand-mark">
+            <span className="brand-name">Tusk</span>
+          </div>
         </div>
 
-        <div>
+        <div className="sidebar-nav">
+          <div className="nav-item">
+            <span>🔍 Search</span>
+            <span className="nav-kbd">⌘K</span>
+          </div>
+          <div className="nav-item">
+            <span>🔔 Inbox</span>
+            <span className="nav-badge">{tasks.length}</span>
+          </div>
+        </div>
+
+        <div className="sidebar-section">
+          <div className="sidebar-header">
+            <span className="sidebar-title">Projects and folders</span>
+            <button
+              type="button"
+              className="sidebar-add-btn"
+              title="New project"
+              onClick={() => handleCreateProject(null)}
+            >
+              +
+            </button>
+          </div>
+
           {rootProjects.map((proj) => (
             <ProjectNode
               key={proj.id}
@@ -590,56 +598,122 @@ export default function App() {
             />
           ))}
         </div>
+
+        <div className="sidebar-footer">
+          <button
+            type="button"
+            className="invite-btn"
+            onClick={() => handleCreateProject(null)}
+          >
+            + New Space / Project
+          </button>
+        </div>
       </aside>
 
-      {/* Main Content */}
+      {/* Main Workspace */}
       <main className="main-content">
         <header className="page-header">
-          <h1 className="page-title">
-            {activeView === "tasks" && activeProject
-              ? activeProject.name
-              : "Task Tracker"}
-          </h1>
+          <div className="header-left">
+            <h1 className="page-title">
+              <span>🗂</span>
+              <span>
+                {activeView === "tasks" && activeProject
+                  ? activeProject.name
+                  : "Task Tracker"}
+              </span>
+            </h1>
+            <div className="header-meta">
+              <span>Private</span>
+              <span>•</span>
+              <span>PostgreSQL Workspace</span>
+              <span className="meta-pill">✦ Copilot</span>
+            </div>
+          </div>
+
+          <div className="header-right">
+            <button type="button" className="btn-ai">
+              🤖 AI agents
+            </button>
+            <button type="button" className="btn">
+              Share
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              title="Add custom field"
+              onClick={() => {
+                setEditingField(null);
+                setShowAddFieldModal(true);
+              }}
+            >
+              +
+            </button>
+          </div>
         </header>
 
-        <div className="view-bar">
-          <button
-            type="button"
-            className={`view-tab ${activeView === "tasks" ? "active" : ""}`}
-            onClick={() => setActiveView("tasks")}
-          >
-            tasks (table)
-          </button>
-          {views.map((view) => {
-            const name = typeof view === "string" ? view : view.name;
-            return (
-              <span key={name} className="view-tab-group">
-                <button
-                  type="button"
-                  className={`view-tab ${activeView === name ? "active" : ""}`}
-                  onClick={() => setActiveView(name)}
-                >
-                  {name}
-                </button>
-                <button
-                  type="button"
-                  className="view-close-btn"
-                  title={`Drop view ${name}`}
-                  onClick={() => handleDeleteView(name)}
-                >
-                  ✕
-                </button>
-              </span>
-            );
-          })}
-          <button
-            type="button"
-            className="view-tab"
-            title="Create a new SQL view"
-            onClick={() => setShowCreateViewModal(true)}
-          >
-            +
-          </button>
+        {/* View Bar & Filter Toolbar */}
+        <div className="toolbar-row">
+          <div className="view-bar">
+            <button
+              type="button"
+              className={`view-tab ${activeView === "tasks" ? "active" : ""}`}
+              onClick={() => setActiveView("tasks")}
+            >
+              ⊞ Table
+            </button>
+            {views.map((view) => {
+              const name = typeof view === "string" ? view : view.name;
+              return (
+                <span key={name} className="view-tab-group">
+                  <button
+                    type="button"
+                    className={`view-tab ${activeView === name ? "active" : ""}`}
+                    onClick={() => setActiveView(name)}
+                  >
+                    {name}
+                  </button>
+                  <button
+                    type="button"
+                    className="view-close-btn"
+                    title={`Drop view ${name}`}
+                    onClick={() => handleDeleteView(name)}
+                  >
+                    ✕
+                  </button>
+                </span>
+              );
+            })}
+            <button
+              type="button"
+              className="view-tab"
+              title="Create a new SQL view"
+              onClick={() => setShowCreateViewModal(true)}
+            >
+              +
+            </button>
+          </div>
+
+          <div className="toolbar-actions">
+            <input
+              type="text"
+              className="search-input"
+              placeholder="Search tasks..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {!isReadOnlyView && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setEditingField(null);
+                  setShowAddFieldModal(true);
+                }}
+              >
+                + Field
+              </button>
+            )}
+          </div>
         </div>
 
         {error && <p className="error">{error}</p>}
@@ -649,267 +723,259 @@ export default function App() {
           </p>
         )}
 
-        <form onSubmit={handleCreateTask}>
-          <div className="table-card">
-            <table className="task-table">
-              <thead>
-                <tr>
-                  {columns.map((col) => (
-                    <th key={col}>
-                      {col}
-                      {READ_ONLY_COLUMNS.has(col) && (
-                        <span className="badge">read-only</span>
-                      )}
-                    </th>
-                  ))}
-                  {!isReadOnlyView &&
-                    customFields.map((cf) => (
-                      <th key={cf.id} title={`ID: ${cf.id} (${cf.data_type})`}>
-                        {cf.name}
-                        <button
-                          type="button"
-                          className="view-close-btn"
-                          title={`Edit field ${cf.name}`}
-                          onClick={() => {
-                            setEditingField(cf);
-                            setShowAddFieldModal(true);
-                          }}
-                          style={{ marginLeft: 4 }}
-                        >
-                          ✎
-                        </button>
-                        <button
-                          type="button"
-                          className="view-close-btn"
-                          title={`Delete field ${cf.name}`}
-                          onClick={() => handleDeleteCustomField(cf)}
-                          style={{ marginLeft: 2 }}
-                        >
-                          ✕
-                        </button>
+        <div className="table-scroll">
+          <form onSubmit={handleCreateTask}>
+            <div className="table-card">
+              <table className="task-table">
+                <thead>
+                  <tr>
+                    <th className="row-num-col">#</th>
+                    {columns.map((col) => (
+                      <th key={col}>
+                        {col}
+                        {READ_ONLY_COLUMNS.has(col) && (
+                          <span className="badge">read-only</span>
+                        )}
                       </th>
                     ))}
-                  {!isReadOnlyView && (
-                    <th>
-                      <button
-                        type="button"
-                        className="btn"
-                        onClick={() => {
-                          setEditingField(null);
-                          setShowAddFieldModal(true);
-                        }}
-                      >
-                        + Field
-                      </button>
-                    </th>
-                  )}
-                  {!isReadOnlyView && <th>action</th>}
-                </tr>
-              </thead>
-              <tbody>
-                {displayRows.map((task) => (
-                  <tr key={task.id}>
-                    {columns.map((col) => (
-                      <td key={col}>{renderCell(task, col)}</td>
-                    ))}
                     {!isReadOnlyView &&
-                      customFields.map((cf) => {
-                        const val = task.custom_fields?.[cf.id];
-                        const isEditing =
-                          editingCell?.taskId === task.id &&
-                          editingCell?.field === cf.id;
+                      customFields.map((cf) => (
+                        <th key={cf.id} title={`ID: ${cf.id} (${cf.data_type})`}>
+                          {cf.name}
+                          <button
+                            type="button"
+                            className="view-close-btn"
+                            title={`Edit field ${cf.name}`}
+                            onClick={() => {
+                              setEditingField(cf);
+                              setShowAddFieldModal(true);
+                            }}
+                            style={{ marginLeft: 4 }}
+                          >
+                            ✎
+                          </button>
+                          <button
+                            type="button"
+                            className="view-close-btn"
+                            title={`Delete field ${cf.name}`}
+                            onClick={() => handleDeleteCustomField(cf)}
+                            style={{ marginLeft: 2 }}
+                          >
+                            ✕
+                          </button>
+                        </th>
+                      ))}
+                    {!isReadOnlyView && <th>action</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayRows.map((task, idx) => (
+                    <tr key={task.id}>
+                      <td className="row-num-col">{idx + 1}</td>
+                      {columns.map((col) => (
+                        <td key={col}>{renderCell(task, col)}</td>
+                      ))}
+                      {!isReadOnlyView &&
+                        customFields.map((cf) => {
+                          const val = task.custom_fields?.[cf.id];
+                          const isEditing =
+                            editingCell?.taskId === task.id &&
+                            editingCell?.field === cf.id;
 
-                        if (cf.data_type === "checkbox") {
+                          if (cf.data_type === "checkbox") {
+                            return (
+                              <td key={cf.id}>
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(val)}
+                                  disabled={savingId === task.id}
+                                  onChange={(e) =>
+                                    commitCustomFieldEdit(
+                                      task,
+                                      cf,
+                                      e.target.checked
+                                    )
+                                  }
+                                />
+                              </td>
+                            );
+                          }
+
+                          if (isEditing) {
+                            const inputType =
+                              cf.data_type === "date"
+                                ? "date"
+                                : cf.data_type === "text"
+                                  ? "text"
+                                  : "number";
+                            return (
+                              <td key={cf.id}>
+                                <input
+                                  autoFocus
+                                  type={inputType}
+                                  step="any"
+                                  value={draftValue}
+                                  onChange={(e) => setDraftValue(e.target.value)}
+                                  onBlur={() =>
+                                    commitCustomFieldEdit(task, cf, draftValue)
+                                  }
+                                  onKeyDown={(e) => {
+                                    if (e.key === "Enter") {
+                                      e.preventDefault();
+                                      commitCustomFieldEdit(task, cf, draftValue);
+                                    }
+                                    if (e.key === "Escape") cancelEdit();
+                                  }}
+                                />
+                              </td>
+                            );
+                          }
+
                           return (
                             <td key={cf.id}>
+                              <button
+                                type="button"
+                                className="cell-edit-btn"
+                                onClick={() => {
+                                  setEditingCell({
+                                    taskId: task.id,
+                                    field: cf.id,
+                                  });
+                                  setDraftValue(val ?? "");
+                                }}
+                                title={`Click to edit ${cf.name}`}
+                              >
+                                {formatCustomFieldValue(cf, val) || (
+                                  <span className="readonly-cell">—</span>
+                                )}
+                              </button>
+                            </td>
+                          );
+                        })}
+                      {!isReadOnlyView && (
+                        <td>
+                          <div className="action-cell">
+                            {savingId === task.id ? (
+                              <span className="readonly-cell">Saving...</span>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  className="btn"
+                                  onClick={() => handleAddSubTask(task)}
+                                >
+                                  + Sub
+                                </button>
+                                <button
+                                  type="button"
+                                  className="btn-icon btn-danger-ghost"
+                                  title="Delete task"
+                                  onClick={() => handleDeleteTask(task.id)}
+                                >
+                                  ✕
+                                </button>
+                              </>
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+
+                  {!isReadOnlyView && activeProjectId && (
+                    <tr className="add-row">
+                      <td className="row-num-col">+</td>
+                      {columns.map((col) => {
+                        if (
+                          col === "id" ||
+                          col === "created_at" ||
+                          col === "updated_at" ||
+                          col === "parent_task_id"
+                        ) {
+                          return (
+                            <td key={col} className="readonly-cell">
+                              auto
+                            </td>
+                          );
+                        }
+                        if (col === "project_id") {
+                          return (
+                            <td key={col} className="readonly-cell">
+                              {activeProject?.name ?? activeProjectId}
+                            </td>
+                          );
+                        }
+                        if (col === "title") {
+                          return (
+                            <td key={col}>
+                              <input
+                                type="text"
+                                placeholder="Add a new task..."
+                                value={newTask.title}
+                                onChange={(e) =>
+                                  setNewTask((prev) => ({
+                                    ...prev,
+                                    title: e.target.value,
+                                  }))
+                                }
+                              />
+                            </td>
+                          );
+                        }
+                        if (col === "completed") {
+                          return (
+                            <td key={col}>
                               <input
                                 type="checkbox"
-                                checked={Boolean(val)}
-                                disabled={savingId === task.id}
+                                checked={newTask.completed}
                                 onChange={(e) =>
-                                  commitCustomFieldEdit(
-                                    task,
-                                    cf,
-                                    e.target.checked
-                                  )
+                                  setNewTask((prev) => ({
+                                    ...prev,
+                                    completed: e.target.checked,
+                                  }))
                                 }
                               />
                             </td>
                           );
                         }
-
-                        if (isEditing) {
-                          const inputType =
-                            cf.data_type === "date"
-                              ? "date"
-                              : cf.data_type === "text"
-                              ? "text"
-                              : "number";
+                        if (col === "priority") {
                           return (
-                            <td key={cf.id}>
-                              <input
-                                autoFocus
-                                type={inputType}
-                                step="any"
-                                value={draftValue}
-                                onChange={(e) => setDraftValue(e.target.value)}
-                                onBlur={() =>
-                                  commitCustomFieldEdit(task, cf, draftValue)
+                            <td key={col}>
+                              <select
+                                value={newTask.priority}
+                                onChange={(e) =>
+                                  setNewTask((prev) => ({
+                                    ...prev,
+                                    priority: e.target.value,
+                                  }))
                                 }
-                                onKeyDown={(e) => {
-                                  if (e.key === "Enter") {
-                                    e.preventDefault();
-                                    commitCustomFieldEdit(task, cf, draftValue);
-                                  }
-                                  if (e.key === "Escape") cancelEdit();
-                                }}
-                              />
+                              >
+                                {PRIORITY_OPTIONS.map((opt) => (
+                                  <option key={opt} value={opt}>
+                                    {opt}
+                                  </option>
+                                ))}
+                              </select>
                             </td>
                           );
                         }
-
-                        return (
-                          <td key={cf.id}>
-                            <button
-                              type="button"
-                              className="cell-edit-btn"
-                              onClick={() => {
-                                setEditingCell({ taskId: task.id, field: cf.id });
-                                setDraftValue(val ?? "");
-                              }}
-                              title={`Click to edit ${cf.name}`}
-                            >
-                              {formatCustomFieldValue(cf, val) || (
-                                <span className="readonly-cell">—</span>
-                              )}
-                            </button>
-                          </td>
-                        );
+                        return <td key={col} />;
                       })}
-                    {!isReadOnlyView && <td />}
-                    {!isReadOnlyView && (
+                      {customFields.map((cf) => (
+                        <td key={cf.id} />
+                      ))}
                       <td>
-                        <div className="action-cell">
-                          {savingId === task.id ? (
-                            <span className="readonly-cell">Saving...</span>
-                          ) : (
-                            <>
-                              <button
-                                type="button"
-                                className="btn"
-                                onClick={() => handleAddSubTask(task)}
-                              >
-                                + Sub
-                              </button>
-                              <button
-                                type="button"
-                                className="btn-icon btn-danger-ghost"
-                                title="Delete task"
-                                onClick={() => handleDeleteTask(task.id)}
-                              >
-                                ✕
-                              </button>
-                            </>
-                          )}
-                        </div>
+                        <button type="submit" className="btn btn-primary">
+                          Add
+                        </button>
                       </td>
-                    )}
-                  </tr>
-                ))}
-
-                {!isReadOnlyView && activeProjectId && (
-                  <tr className="add-row">
-                    {columns.map((col) => {
-                      if (
-                        col === "id" ||
-                        col === "created_at" ||
-                        col === "updated_at" ||
-                        col === "parent_task_id"
-                      ) {
-                        return (
-                          <td key={col} className="readonly-cell">
-                            auto
-                          </td>
-                        );
-                      }
-                      if (col === "project_id") {
-                        return (
-                          <td key={col} className="readonly-cell">
-                            {activeProject?.name ?? activeProjectId}
-                          </td>
-                        );
-                      }
-                      if (col === "title") {
-                        return (
-                          <td key={col}>
-                            <input
-                              type="text"
-                              placeholder="Add a new task..."
-                              value={newTask.title}
-                              onChange={(e) =>
-                                setNewTask((prev) => ({
-                                  ...prev,
-                                  title: e.target.value,
-                                }))
-                              }
-                            />
-                          </td>
-                        );
-                      }
-                      if (col === "completed") {
-                        return (
-                          <td key={col}>
-                            <input
-                              type="checkbox"
-                              checked={newTask.completed}
-                              onChange={(e) =>
-                                setNewTask((prev) => ({
-                                  ...prev,
-                                  completed: e.target.checked,
-                                }))
-                              }
-                            />
-                          </td>
-                        );
-                      }
-                      if (col === "priority") {
-                        return (
-                          <td key={col}>
-                            <select
-                              value={newTask.priority}
-                              onChange={(e) =>
-                                setNewTask((prev) => ({
-                                  ...prev,
-                                  priority: e.target.value,
-                                }))
-                              }
-                            >
-                              {PRIORITY_OPTIONS.map((opt) => (
-                                <option key={opt} value={opt}>
-                                  {opt}
-                                </option>
-                              ))}
-                            </select>
-                          </td>
-                        );
-                      }
-                      return <td key={col} />;
-                    })}
-                    {customFields.map((cf) => (
-                      <td key={cf.id} />
-                    ))}
-                    <td />
-                    <td>
-                      <button type="submit" className="btn btn-primary">
-                        Add
-                      </button>
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-        </form>
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </form>
+        </div>
       </main>
 
       {showCreateViewModal && (
