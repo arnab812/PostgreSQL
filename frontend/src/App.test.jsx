@@ -12,16 +12,33 @@ vi.mock("./CreateViewModal", () => ({
   ),
 }));
 
-const projectsFixture = [{ id: 1, name: "Personal", parent_id: null }];
+const treeFixture = [
+  {
+    id: "SP-0001",
+    name: "Personal",
+    access_type: "Public",
+    folders: [],
+    projects: [
+      {
+        id: "PR-0001",
+        space_id: "SP-0001",
+        folder_id: null,
+        name: "Personal Tasks",
+        parent_id: null,
+      },
+    ],
+  },
+];
 const viewsFixture = [{ name: "pending_tasks_view" }];
 const customFieldsFixture = [];
 const tasksFixture = [
   {
-    id: 10,
+    id: "TK-0001",
     title: "Ship tests",
     completed: false,
     priority: "high",
-    project_id: 1,
+    project_id: "PR-0001",
+    folder_id: null,
     parent_task_id: null,
     custom_fields: {},
     created_at: "2026-12-23T10:00:00+05:30",
@@ -37,8 +54,8 @@ describe("App regressions", () => {
       const u = String(url);
       const pathname = new URL(u).pathname;
 
-      if (pathname === "/projects") {
-        return { ok: true, json: async () => projectsFixture };
+      if (pathname === "/workspace/tree") {
+        return { ok: true, json: async () => treeFixture };
       }
       if (pathname === "/views") {
         return { ok: true, json: async () => viewsFixture };
@@ -46,7 +63,7 @@ describe("App regressions", () => {
       if (pathname === "/custom-fields") {
         return { ok: true, json: async () => customFieldsFixture };
       }
-      if (pathname === "/projects/1/tasks") {
+      if (pathname === "/projects/PR-0001/tasks") {
         return { ok: true, json: async () => tasksFixture };
       }
       if (pathname === "/views/pending_tasks_view/data") {

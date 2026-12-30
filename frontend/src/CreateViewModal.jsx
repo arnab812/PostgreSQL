@@ -2,17 +2,27 @@ import { useState } from "react";
 
 const BASE_COLUMNS = [
   { key: "id", label: "id" },
-  { key: "title", label: "title" },
+  { key: "space_id", label: "space_id" },
+  { key: "parent_id", label: "parent_id" },
+  { key: "base_type", label: "base_type" },
+  { key: "custom_item_type_id", label: "custom_item_type_id" },
+  { key: "blueprint_id", label: "blueprint_id" },
+  { key: "name", label: "name" },
+  { key: "description", label: "description" },
+  { key: "status", label: "status" },
   { key: "completed", label: "completed" },
   { key: "priority", label: "priority" },
+  { key: "due_date", label: "due_date" },
+  { key: "start_date", label: "start_date" },
+  { key: "end_date", label: "end_date" },
   { key: "created_at", label: "created_at" },
   { key: "updated_at", label: "updated_at" },
 ];
 const OPERATORS = ["=", "!=", ">", "<", ">=", "<=", "ILIKE"];
-const API_BASE = "http://localhost:8000";
+const API_BASE = "http://127.0.0.1:8000";
 
 export default function CreateViewModal({ customFields = [], onClose, onCreated }) {
-  const [mode, setMode] = useState("builder"); // "builder" | "sql"
+  const [mode, setMode] = useState("builder");
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
@@ -21,18 +31,22 @@ export default function CreateViewModal({ customFields = [], onClose, onCreated 
     ...customFields.map((cf) => ({ key: cf.id, label: cf.name })),
   ];
 
-  // Builder state
   const [name, setName] = useState("");
-  const [selectedCols, setSelectedCols] = useState(["id", "title", "priority", "completed"]);
+  const [selectedCols, setSelectedCols] = useState([
+    "id",
+    "name",
+    "base_type",
+    "priority",
+    "completed",
+  ]);
   const [filters, setFilters] = useState([
     { column: "completed", operator: "=", value: "false", value_type: "literal" },
   ]);
   const [orderBy, setOrderBy] = useState("created_at");
   const [orderDir, setOrderDir] = useState("DESC");
 
-  // SQL state
   const [sql, setSql] = useState(
-    `CREATE VIEW my_custom_view AS\nSELECT id, title, priority, created_at, updated_at\nFROM tasks\nWHERE completed = true\nORDER BY updated_at DESC;`
+    `CREATE VIEW my_custom_view AS\nSELECT id, name, base_type, priority, completed, created_at, updated_at\nFROM work_items\nWHERE completed = false\nORDER BY updated_at DESC;`
   );
 
   const toggleColumn = (colKey) => {
@@ -94,7 +108,6 @@ export default function CreateViewModal({ customFields = [], onClose, onCreated 
           <button onClick={onClose}>✕</button>
         </div>
 
-        {/* Mode Toggle */}
         <div style={{ display: "flex", gap: 8, margin: "16px 0" }}>
           <button
             type="button"

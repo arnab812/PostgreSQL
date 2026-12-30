@@ -11,7 +11,7 @@ const FIELD_TYPES = [
 ];
 
 export default function AddCustomFieldModal({
-  activeProjectId,
+  activeWorkItemId,
   editingField = null,
   onClose,
   onCreated,
@@ -22,10 +22,12 @@ export default function AddCustomFieldModal({
   const [dataType, setDataType] = useState(editingField?.data_type ?? "text");
   const [scope, setScope] = useState(
     editingField
-      ? editingField.project_id === null
+      ? editingField.work_item_id === null
         ? "global"
-        : "project"
-      : "project"
+        : "work_item"
+      : activeWorkItemId
+        ? "work_item"
+        : "global"
   );
   const [currency, setCurrency] = useState(
     editingField?.config?.currency ?? "INR"
@@ -41,23 +43,28 @@ export default function AddCustomFieldModal({
       return;
     }
 
-    const projectId =
+    const workItemId =
       scope === "global"
         ? null
-        : editingField?.project_id ?? activeProjectId;
+        : editingField?.work_item_id ?? activeWorkItemId;
+
+    if (scope === "work_item" && !workItemId) {
+      setError("Select a folder, project, or task first, or choose Global scope.");
+      return;
+    }
 
     const payload = isEditing
       ? {
-          name: trimmedName,
-          project_id: projectId,
-          config: dataType === "currency" ? { currency } : {},
-        }
+        name: trimmedName,
+        work_item_id: workItemId,
+        config: dataType === "currency" ? { currency } : {},
+      }
       : {
-          name: trimmedName,
-          data_type: dataType,
-          project_id: projectId,
-          config: dataType === "currency" ? { currency } : {},
-        };
+        name: trimmedName,
+        data_type: dataType,
+        work_item_id: workItemId,
+        config: dataType === "currency" ? { currency } : {},
+      };
 
     setSubmitting(true);
     setError("");
@@ -75,7 +82,7 @@ export default function AddCustomFieldModal({
         const errData = await res.json().catch(() => ({}));
         setError(
           errData.detail ||
-            `Failed to ${isEditing ? "update" : "create"} custom field.`
+          `Failed to ${isEditing ? "update" : "create"} custom field.`
         );
         return;
       }
@@ -165,8 +172,10 @@ export default function AddCustomFieldModal({
           <label style={{ display: "grid", gap: 4, fontSize: 13 }}>
             <span>Scope</span>
             <select value={scope} onChange={(e) => setScope(e.target.value)}>
-              <option value="project">This project only</option>
-              <option value="global">Global (all projects)</option>
+              <option value="work_item" disabled={!activeWorkItemId && !editingField?.work_item_id}>
+                Current item only
+              </option>
+              <option value="global">Global (all work items)</option>
             </select>
           </label>
 
@@ -185,8 +194,8 @@ export default function AddCustomFieldModal({
               {submitting
                 ? "Saving..."
                 : isEditing
-                ? "Save changes"
-                : "Create field"}
+                  ? "Save changes"
+                  : "Create field"}
             </button>
           </div>
         </form>

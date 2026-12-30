@@ -1,16 +1,19 @@
-# React + Vite
-
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
-
-Currently, two official plugins are available:
-
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and [`typescript-eslint`](https://typescript-eslint.io) in your project.
+Quickest way (PowerShell, from D:\FS\PostgreSQL)
+.\run-local.ps1
+This loads .env (including DATABASE_URL), starts PostgreSQL if it isn't running, and opens the backend (:8000) and frontend (:5173) in two separate PowerShell windows.
+Manual commands (two terminals)
+Backend — from D:\FS\PostgreSQL:
+. .\setup-env.ps1                 # dot-source to load DATABASE_URL into this session
+Set-Location backend
+& .\.crud-env\Scripts\python.exe -m uvicorn main:app --reload
+(Or use python -m uvicorn main:app --reload if the venv is activated via .\backend\.crud-env\Scripts\Activate.ps1.)
+Frontend — in a second terminal:
+Set-Location frontend
+npm install      # only needed the first time; node_modules is already present
+npm run dev
+URLs
+Service	URL
+API	http://127.0.0.1:8000
+Swagger docs	http://127.0.0.1:8000/docs
+React/Vite app	http://localhost:5173
+If PostgreSQL isn't running when starting manually: .\start-postgres.ps1 (and .\stop-postgres.ps1 to stop it). Note that the backend needs DATABASE_URL set — setup-env.ps1 reads it from .env, otherwise backend/database.py falls back to a default local user URL.

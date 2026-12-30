@@ -15,7 +15,7 @@ if str(BACKEND_DIR) not in sys.path:
 from database import Base, get_db  # noqa: E402
 from main import app  # noqa: E402
 
-TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL", "sqlite://")
+TEST_DATABASE_URL = os.getenv("DATABASE_URL")
 
 if TEST_DATABASE_URL.startswith("sqlite"):
     TEST_ENGINE = create_engine(

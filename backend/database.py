@@ -4,7 +4,7 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 
 DATABASE_URL = os.getenv(
     "DATABASE_URL",
-    "postgresql://arnab.chakraborty@localhost:5432/taskdb",
+    "postgresql+psycopg://neondb_owner:npg_hBoPlUKJ7T0Q@ep-square-field-brnq8sbf-pooler.c-6.ap-southeast-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require",
 )
 
 engine = create_engine(DATABASE_URL)
