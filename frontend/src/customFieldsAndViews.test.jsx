@@ -25,7 +25,11 @@ describe("AddCustomFieldModal", () => {
     const onClose = vi.fn();
 
     render(
-      <AddCustomFieldModal activeProjectId={1} onClose={onClose} onCreated={onCreated} />
+      <AddCustomFieldModal
+        activeWorkItemId="PR-0001"
+        onClose={onClose}
+        onCreated={onCreated}
+      />
     );
 
     expect(screen.queryByPlaceholderText(/CF-BUDGET/i)).toBeNull();
@@ -43,6 +47,7 @@ describe("AddCustomFieldModal", () => {
     });
     const body = JSON.parse(fetchMock.mock.calls[0][1].body);
     expect(body.id).toBeUndefined();
+    expect(body.work_item_id).toBe("PR-0001");
     expect(onCreated).toHaveBeenCalled();
     expect(onClose).toHaveBeenCalled();
   });
@@ -53,12 +58,12 @@ describe("AddCustomFieldModal", () => {
 
     render(
       <AddCustomFieldModal
-        activeProjectId={1}
+        activeWorkItemId="PR-0001"
         editingField={{
           id: "CF-999",
           name: "Budget",
           data_type: "currency",
-          project_id: 1,
+          work_item_id: "PR-0001",
           config: { currency: "INR" },
         }}
         onClose={vi.fn()}
@@ -77,6 +82,8 @@ describe("AddCustomFieldModal", () => {
         expect.objectContaining({ method: "PATCH" })
       );
     });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body);
+    expect(body.work_item_id).toBe("PR-0001");
   });
 });
 
@@ -134,19 +141,31 @@ describe("App race-condition guard", () => {
     vi.unstubAllGlobals();
   });
 
-  it("does not request unfiltered /tasks before activeProjectId is loaded", async () => {
+  it("does not request unfiltered /tasks while loading the workspace tree", async () => {
     const urls = [];
     const fetchMock = vi.fn(async (url) => {
       const u = String(url);
       urls.push(u);
-      if (u.endsWith("/projects")) {
-        return { ok: true, json: async () => [{ id: 1, name: "Personal", parent_id: null }] };
-      }
-      if (u.endsWith("/views")) {
-        return { ok: true, json: async () => [] };
-      }
-      if (u.includes("/custom-fields")) {
-        return { ok: true, json: async () => [] };
+      if (new URL(u).pathname === "/workspace/tree") {
+        return {
+          ok: true,
+          json: async () => [
+            {
+              id: "SP-0001",
+              name: "Personal",
+              items: [
+                {
+                  id: "PR-0001",
+                  name: "Personal Tasks",
+                  base_type: "project",
+                  space_id: "SP-0001",
+                  parent_id: null,
+                  children: [],
+                },
+              ],
+            },
+          ],
+        };
       }
       return { ok: true, json: async () => [] };
     });
@@ -155,8 +174,13 @@ describe("App race-condition guard", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(urls.some((u) => new URL(u).pathname === "/projects/1/tasks")).toBe(true);
+      expect(urls.some((u) => new URL(u).pathname === "/workspace/tree")).toBe(true);
     });
+    // Wait for the tree response and dependent effects to settle.
+    expect(await screen.findByTitle("Personal (SP-0001)")).toBeTruthy();
     expect(urls.some((u) => new URL(u).pathname === "/tasks")).toBe(false);
+    expect(
+      urls.some((u) => /^\/projects\/[^/]+\/tasks$/.test(new URL(u).pathname))
+    ).toBe(false);
   });
 });
