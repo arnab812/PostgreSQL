@@ -3,8 +3,19 @@ import pytest
 
 
 def test_custom_field_lifecycle_and_strict_system_id(client):
-    # 1. Create a project
-    proj_res = client.post("/projects", json={"name": "Test Budget Project"})
+    # 1. Create a space and a project work item
+    space_res = client.post("/spaces", json={"name": "Test Budget Space"})
+    assert space_res.status_code == 201, space_res.text
+    space_id = space_res.json()["id"]
+
+    proj_res = client.post(
+        "/work-items",
+        json={
+            "space_id": space_id,
+            "name": "Test Budget Project",
+            "base_type": "project",
+        },
+    )
     assert proj_res.status_code == 201, proj_res.text
     project_id = proj_res.json()["id"]
 
@@ -18,7 +29,7 @@ def test_custom_field_lifecycle_and_strict_system_id(client):
                 "id": "CF-MANUAL123",
                 "name": "Budget",
                 "data_type": "currency",
-                "project_id": project_id,
+                "work_item_id": project_id,
                 "config": {"currency": "INR"},
             },
         )
@@ -33,21 +44,23 @@ def test_custom_field_lifecycle_and_strict_system_id(client):
             f"/custom-fields/{field_id}",
             json={
                 "name": "Planned Budget",
-                "project_id": None,
+                "work_item_id": None,
                 "config": {"currency": "USD"},
             },
         )
         assert patch_res.status_code == 200, patch_res.text
         assert patch_res.json()["name"] == "Planned Budget"
-        assert patch_res.json()["project_id"] is None
+        assert patch_res.json()["work_item_id"] is None
         assert patch_res.json()["config"]["currency"] == "USD"
 
         # 4. Create task & validate custom_fields merge + type checking
         task_res = client.post(
-            "/tasks",
+            "/work-items",
             json={
-                "title": "Buy servers",
-                "project_id": project_id,
+                "space_id": space_id,
+                "name": "Buy servers",
+                "base_type": "task",
+                "parent_id": project_id,
                 "custom_fields": {field_id: "12500"},
             },
         )
@@ -56,23 +69,35 @@ def test_custom_field_lifecycle_and_strict_system_id(client):
         assert task_res.json()["custom_fields"][field_id] == 12500.0
 
         bad_res = client.patch(
-            f"/tasks/{task_id}",
+            f"/work-items/{task_id}",
             json={"custom_fields": {field_id: "not-a-number"}},
         )
         assert bad_res.status_code == 400, bad_res.text
     finally:
         if task_id is not None:
-            client.delete(f"/tasks/{task_id}")
+            client.delete(f"/work-items/{task_id}")
         if field_id is not None:
             client.delete(f"/custom-fields/{field_id}")
-        client.delete(f"/projects/{project_id}")
+        client.delete(f"/work-items/{project_id}")
+        client.delete(f"/spaces/{space_id}")
 
 
 def test_view_builder_supports_custom_fields_and_column_comparisons(client, db_dialect):
     if db_dialect != "postgresql":
         pytest.skip("PostgreSQL JSONB extraction and CREATE VIEW required")
 
-    proj_res = client.post("/projects", json={"name": "View Test Project"})
+    space_res = client.post("/spaces", json={"name": "View Test Space"})
+    assert space_res.status_code == 201, space_res.text
+    space_id = space_res.json()["id"]
+
+    proj_res = client.post(
+        "/work-items",
+        json={
+            "space_id": space_id,
+            "name": "View Test Project",
+            "base_type": "project",
+        },
+    )
     assert proj_res.status_code == 201, proj_res.text
     project_id = proj_res.json()["id"]
 
@@ -84,7 +109,7 @@ def test_view_builder_supports_custom_fields_and_column_comparisons(client, db_d
     try:
         budget_res = client.post(
             "/custom-fields",
-            json={"name": "Budget", "data_type": "currency", "project_id": project_id},
+            json={"name": "Budget", "data_type": "currency", "work_item_id": project_id},
         )
         assert budget_res.status_code == 201, budget_res.text
         budget_id = budget_res.json()["id"]
@@ -94,17 +119,19 @@ def test_view_builder_supports_custom_fields_and_column_comparisons(client, db_d
             json={
                 "name": "Approved Budget",
                 "data_type": "currency",
-                "project_id": project_id,
+                "work_item_id": project_id,
             },
         )
         assert approved_res.status_code == 201, approved_res.text
         approved_id = approved_res.json()["id"]
 
         t1_res = client.post(
-            "/tasks",
+            "/work-items",
             json={
-                "title": "Under budget",
-                "project_id": project_id,
+                "space_id": space_id,
+                "name": "Under budget",
+                "base_type": "task",
+                "parent_id": project_id,
                 "custom_fields": {budget_id: 500, approved_id: 300},
             },
         )
@@ -112,10 +139,12 @@ def test_view_builder_supports_custom_fields_and_column_comparisons(client, db_d
         t1 = t1_res.json()["id"]
 
         t2_res = client.post(
-            "/tasks",
+            "/work-items",
             json={
-                "title": "At budget",
-                "project_id": project_id,
+                "space_id": space_id,
+                "name": "At budget",
+                "base_type": "task",
+                "parent_id": project_id,
                 "custom_fields": {budget_id: 500, approved_id: 500},
             },
         )
@@ -127,7 +156,7 @@ def test_view_builder_supports_custom_fields_and_column_comparisons(client, db_d
             "/views/builder",
             json={
                 "name": view_name,
-                "columns": ["id", "title", budget_id, approved_id],
+                "columns": ["id", "name", budget_id, approved_id],
                 "filters": [
                     {
                         "column": approved_id,
@@ -145,17 +174,18 @@ def test_view_builder_supports_custom_fields_and_column_comparisons(client, db_d
         data_res = client.get(f"/views/{view_name}/data")
         assert data_res.status_code == 200, data_res.text
         rows = data_res.json()["rows"]
-        titles = [r["title"] for r in rows]
-        assert "Under budget" in titles
-        assert "At budget" not in titles
+        names = [r["name"] for r in rows]
+        assert "Under budget" in names
+        assert "At budget" not in names
     finally:
         client.delete(f"/views/{view_name}")
         if t1 is not None:
-            client.delete(f"/tasks/{t1}")
+            client.delete(f"/work-items/{t1}")
         if t2 is not None:
-            client.delete(f"/tasks/{t2}")
+            client.delete(f"/work-items/{t2}")
         if budget_id is not None:
             client.delete(f"/custom-fields/{budget_id}")
         if approved_id is not None:
             client.delete(f"/custom-fields/{approved_id}")
-        client.delete(f"/projects/{project_id}")
+        client.delete(f"/work-items/{project_id}")
+        client.delete(f"/spaces/{space_id}")
